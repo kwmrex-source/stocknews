@@ -1,0 +1,2707 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>美股即時新聞終端 | 類 MoneyDJ 實時快訊看板</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts: Inter 與 Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+  <script>
+    // Tailwind 自訂主題設定，支援深色/淺色切換與金融專業字體
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '"Noto Sans TC"', 'system-ui', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* 基礎滾動條美化與微小動畫 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.6);
+    }
+
+    /* 跑馬燈與新快訊淡入效果 */
+    @keyframes fadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .news-row-enter {
+      animation: fadeSlideIn 0.3s ease-out forwards;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .live-dot {
+      animation: pulseDot 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    /* 隱藏分類列在手機版上的橫向捲軸條 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col font-sans transition-colors duration-200 selection:bg-sky-500 selection:text-white">
+
+  <!-- 1. 頂部美股主要指數與開盤狀態條 -->
+  <div class="bg-slate-900 text-slate-200 border-b border-slate-800 text-xs">
+    <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-4 overflow-x-auto no-scrollbar">
+      <div class="flex items-center gap-2 shrink-0 pr-2 border-r border-slate-700">
+        <span id="market-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
+        <span id="market-status-text" class="font-semibold text-slate-100 whitespace-nowrap">美股盤中</span>
+        <span id="et-clock" class="font-mono text-slate-400 hidden sm:inline">ET --:--</span>
+      </div>
+      <!-- 指數報價列（由 JS 動態渲染並模擬微幅跳動） -->
+      <div id="indices-strip" class="flex items-center gap-4 sm:gap-6 shrink-0"></div>
+    </div>
+  </div>
+
+  <!-- 2. 主導覽列與即時更新控制區 -->
+  <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- 品牌標題 -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-md shadow-sky-500/20 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+              美股即時新聞終端
+            </h1>
+            <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">
+              LIVE FEED
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <span id="connection-badge" class="inline-flex items-center gap-1 font-medium">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+              正在連線即時新聞源...
+            </span>
+            <span class="hidden md:inline">•</span>
+            <span id="last-updated-text" class="hidden md:inline font-mono">最後更新: --:--:--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側即時刷新與功能按鈕 -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <!-- 自動更新頻率選擇 -->
+        <div class="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 border border-slate-200 dark:border-slate-700">
+          <select id="refresh-interval-select" class="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 px-2 py-1 focus:outline-none cursor-pointer">
+            <option value="30" class="dark:bg-slate-800">每 30 秒</option>
+            <option value="60" selected class="dark:bg-slate-800">每 60 秒</option>
+            <option value="180" class="dark:bg-slate-800">每 3 分鐘</option>
+            <option value="0" class="dark:bg-slate-800">暫停自動</option>
+          </select>
+          <span id="countdown-badge" class="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 border border-slate-200 dark:border-slate-700 min-w-[44px] text-center">
+            60s
+          </span>
+        </div>
+
+        <!-- 立即刷新按鈕 -->
+        <button id="btn-refresh-now" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-95 text-white text-xs font-bold shadow-sm transition-all cursor-pointer">
+          <svg id="refresh-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span class="hidden sm:inline">立即更新</span>
+        </button>
+
+        <!-- 新快訊音效開關 -->
+        <button id="btn-sound-toggle" title="新快訊提示音" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer">
+          <svg id="sound-icon-off" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+          <svg id="sound-icon-on" class="w-4 h-4 hidden text-sky-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          </svg>
+        </button>
+
+        <!-- 深色 / 淺色主題切換 -->
+        <button id="btn-theme-toggle" title="切換深色/淺色模式" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer">
+          <svg id="theme-icon-sun" class="w-4 h-4 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg id="theme-icon-moon" class="w-4 h-4 block dark:hidden text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 分類頁籤列 (仿 MoneyDJ 即時新聞分類) -->
+    <div class="max-w-7xl mx-auto px-3 sm:px-4 pb-2.5 flex items-center justify-between gap-3 flex-wrap">
+      <div id="category-tabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        <!-- 由 JS 渲染 -->
+      </div>
+
+      <!-- 搜尋與即時篩選框 -->
+      <div class="relative w-full sm:w-64">
+        <input id="search-input" type="text" placeholder="搜尋標題、個股 (如 NVDA, 降息)..."
+          class="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-all" />
+        <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <button id="btn-clear-search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 3. 主要內容區：左側高密度即時新聞列表 + 右側情緒儀表板、個股投資建議與追蹤 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+    <!-- 頂部全寬卡片：過去一個月每日市場情緒曲線圖 (-10 ~ +10) -->
+    <section class="lg:col-span-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <span>📈</span> 過去一個月每日市場情緒 vs 美股大盤走勢
+          </h2>
+          <span id="chart-period-summary" class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+            30日均分: --
+          </span>
+          <span id="chart-index-perf" class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+            S&amp;P500 -- | NASDAQ --
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <!-- 區間切換：近 7 天 / 近 30 天 -->
+          <div class="inline-flex items-center bg-slate-200/70 dark:bg-slate-900 rounded-lg p-0.5 border border-slate-200 dark:border-slate-700 text-[11px]">
+            <button data-chart-days="7" class="chart-days-btn px-2.5 py-1 rounded-md font-bold text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800 cursor-pointer transition-all">近 7 天</button>
+            <button data-chart-days="30" class="chart-days-btn px-2.5 py-1 rounded-md font-bold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm cursor-pointer transition-all">近 30 天</button>
+          </div>
+
+          <!-- S&P500 疊加開關 -->
+          <button id="btn-toggle-spx" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 cursor-pointer transition-all">
+            S&amp;P500: 開
+          </button>
+
+          <!-- NASDAQ 疊加開關 -->
+          <button id="btn-toggle-ixic" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 cursor-pointer transition-all">
+            NASDAQ: 開
+          </button>
+
+          <!-- 5日均線開關 -->
+          <button id="btn-toggle-ma5" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 cursor-pointer transition-all">
+            MA5 均線: 開
+          </button>
+
+          <!-- 買賣點訊號開關與策略選擇 -->
+          <button id="btn-toggle-signals" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 cursor-pointer transition-all">
+            買賣點: 開
+          </button>
+          <select id="signal-strategy-select" title="選擇買賣點推斷策略" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 focus:outline-none cursor-pointer">
+            <option value="hybrid">策略: 綜合(逆勢+均線)</option>
+            <option value="contrarian">策略: 逆勢極值(恐慌買/過熱賣)</option>
+            <option value="momentum">策略: 順勢動能(MA5交叉)</option>
+          </select>
+
+          <!-- 收合/展開按鈕 -->
+          <button id="btn-collapse-chart" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-pointer transition-all">
+            收合圖表
+          </button>
+        </div>
+      </div>
+
+      <!-- 圖表主體容器 -->
+      <div id="sentiment-chart-body" class="p-4">
+        <!-- 關鍵統計指標列 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3">
+          <div class="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 px-3 py-2">
+            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400">區間平均情緒</div>
+            <div id="stat-month-avg" class="font-mono text-base font-extrabold text-slate-800 dark:text-slate-100 mt-0.5">--</div>
+          </div>
+          <div class="rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 px-3 py-2">
+            <div class="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">單日最高樂觀</div>
+            <div id="stat-month-max" class="font-mono text-base font-extrabold text-emerald-600 dark:text-emerald-300 mt-0.5">--</div>
+          </div>
+          <div class="rounded-xl bg-rose-50/70 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 px-3 py-2">
+            <div class="text-[10px] font-bold text-rose-700 dark:text-rose-400">單日最低恐慌</div>
+            <div id="stat-month-min" class="font-mono text-base font-extrabold text-rose-600 dark:text-rose-300 mt-0.5">--</div>
+          </div>
+          <div class="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 px-3 py-2">
+            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400">偏多 / 偏空天數</div>
+            <div id="stat-month-ratio" class="font-mono text-base font-extrabold text-slate-800 dark:text-slate-100 mt-0.5">--</div>
+          </div>
+        </div>
+
+        <!-- 響應式 Canvas 容器與浮動 Tooltip -->
+        <div id="sentiment-canvas-wrap" class="relative w-full h-52 sm:h-60 select-none">
+          <canvas id="sentiment-trend-canvas" class="w-full h-full block rounded-xl"></canvas>
+          <div id="chart-tooltip" class="hidden pointer-events-none absolute z-20 px-3 py-2 rounded-xl bg-slate-900/95 dark:bg-slate-800/95 text-white border border-slate-700 shadow-xl text-xs min-w-[155px] backdrop-blur-sm">
+            <!-- 由 JS 動態更新 -->
+          </div>
+        </div>
+
+        <!-- 圖例與說明 -->
+        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <div class="flex items-center gap-3 flex-wrap">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>情緒利多 (&gt;0)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>情緒利空 (&lt;0)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-0.5 bg-amber-400"></span>MA5</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-0.5 bg-sky-400"></span>S&amp;P 500 (右軸%)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-0.5 bg-violet-400"></span>NASDAQ (右軸%)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full border-2 border-sky-400 bg-white dark:bg-slate-900"></span>即時實測日</span>
+            <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold"><span>▲</span>B 推薦買點</span>
+            <span class="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-bold"><span>▼</span>S 推薦賣點</span>
+          </div>
+          <span id="chart-index-source-note">大盤走勢以首日為 0% 基準換算累計漲跌幅對照</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 左側主欄：即時新聞快訊表 (8/12 寬度) -->
+    <section class="lg:col-span-8 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      <!-- 列表表頭 (仿 MoneyDJ 緊湊表格式，新增情緒篩選) -->
+      <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+        <div class="flex items-center gap-3">
+          <span class="w-16 shrink-0">時間</span>
+          <span>即時新聞標題與多空評分</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- 利多/利空快速篩選鈕 -->
+          <div class="inline-flex items-center bg-slate-200/70 dark:bg-slate-900 rounded-lg p-0.5 border border-slate-200 dark:border-slate-700 text-[11px]">
+            <button data-sent-filter="all" class="sent-filter-btn px-2 py-0.5 rounded-md font-bold bg-white dark:bg-slate-700 text-slate-800 dark:text-white shadow-sm cursor-pointer transition-all">全部</button>
+            <button data-sent-filter="bullish" class="sent-filter-btn px-2 py-0.5 rounded-md font-bold text-emerald-600 dark:text-emerald-400 hover:bg-white/60 dark:hover:bg-slate-800 cursor-pointer transition-all">利多</button>
+            <button data-sent-filter="bearish" class="sent-filter-btn px-2 py-0.5 rounded-md font-bold text-rose-600 dark:text-rose-400 hover:bg-white/60 dark:hover:bg-slate-800 cursor-pointer transition-all">利空</button>
+          </div>
+          <span id="news-count-badge" class="font-mono font-semibold text-sky-600 dark:text-sky-400">共 0 則</span>
+        </div>
+      </div>
+
+      <!-- 新聞列表容器 -->
+      <div id="news-list-container" class="divide-y divide-slate-100 dark:divide-slate-800/80 min-h-[420px]">
+        <!-- 載入中骨架屏 -->
+        <div class="p-8 text-center text-slate-400 text-sm">
+          <div class="inline-block w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mb-2"></div>
+          <p>正在同步最新美股即時新聞...</p>
+        </div>
+      </div>
+
+      <!-- 底部狀態列 -->
+      <div class="px-4 py-3 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+        <span>點擊任一新聞標題可展開快速閱讀預覽或前往原始媒體網站</span>
+        <button id="btn-load-more" class="hidden px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold transition-colors cursor-pointer">
+          顯示更多歷史快訊
+        </button>
+      </div>
+    </section>
+
+    <!-- 右側邊欄：市場情緒指標、新聞歸納個股建議、自訂追蹤與來源狀態 (4/12 寬度) -->
+    <aside class="lg:col-span-4 space-y-4">
+
+      <!-- 卡片 0：近 24 小時市場情緒綜合指標 (-10 ~ +10) -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <span>🧭</span> 近 24H 市場情緒指標
+          </h2>
+          <span id="sentiment-24h-count" class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            樣本: 0 則
+          </span>
+        </div>
+
+        <!-- 綜合平均分數與情緒燈號 -->
+        <div class="flex items-end justify-between gap-2 my-2">
+          <div>
+            <div class="flex items-baseline gap-1.5">
+              <span id="sentiment-avg-score" class="text-3xl font-black font-mono tracking-tight text-slate-700 dark:text-slate-200">0.0</span>
+              <span class="text-xs font-mono text-slate-400">/ ±10</span>
+            </div>
+            <div id="sentiment-avg-label" class="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+              計算中...
+            </div>
+          </div>
+          <div id="sentiment-badge-pill" class="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+            多空平衡
+          </div>
+        </div>
+
+        <!-- -10 到 +10 漸層情緒量表與動態指針 -->
+        <div class="mt-3 mb-1">
+          <div class="relative h-3 rounded-full bg-gradient-to-r from-rose-600 via-slate-400 to-emerald-500 shadow-inner">
+            <!-- 中央 0 軸基準線 -->
+            <div class="absolute left-1/2 top-0 bottom-0 w-0.5 bg-white/80 dark:bg-slate-900/80 -translate-x-1/2"></div>
+            <!-- 動態數值指針 -->
+            <div id="sentiment-pointer" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2 border-slate-900 dark:border-white shadow-md transition-all duration-500" style="left: 50%;"></div>
+          </div>
+          <div class="flex justify-between text-[10px] font-mono font-semibold text-slate-400 mt-1">
+            <span class="text-rose-500">-10 極空</span>
+            <span>0 中性</span>
+            <span class="text-emerald-500">+10 極多</span>
+          </div>
+        </div>
+
+        <!-- 近 24 小時多空分佈比例條 -->
+        <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 py-1.5 px-1 border border-emerald-100 dark:border-emerald-500/20">
+            <div class="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">利多新聞</div>
+            <div id="sentiment-bull-stat" class="font-mono text-xs font-extrabold text-emerald-600 dark:text-emerald-300 mt-0.5">0 (0%)</div>
+          </div>
+          <div class="rounded-xl bg-slate-100 dark:bg-slate-800/80 py-1.5 px-1 border border-slate-200 dark:border-slate-700">
+            <div class="text-[10px] font-bold text-slate-600 dark:text-slate-400">中性新聞</div>
+            <div id="sentiment-neu-stat" class="font-mono text-xs font-extrabold text-slate-700 dark:text-slate-300 mt-0.5">0 (0%)</div>
+          </div>
+          <div class="rounded-xl bg-rose-50 dark:bg-rose-500/10 py-1.5 px-1 border border-rose-100 dark:border-rose-500/20">
+            <div class="text-[10px] font-bold text-rose-700 dark:text-rose-400">利空新聞</div>
+            <div id="sentiment-bear-stat" class="font-mono text-xs font-extrabold text-rose-600 dark:text-rose-300 mt-0.5">0 (0%)</div>
+          </div>
+        </div>
+
+        <!-- 當前情緒買賣點推薦面板 -->
+        <div id="sentiment-action-box" class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+              <span>🎯</span> 情緒買賣點建議
+            </span>
+            <span id="action-stance-badge" class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+              分析中...
+            </span>
+          </div>
+          <p id="action-reason-text" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            正在結合近 24H 情緒、5日均線與歷史極值評估進出訊號...
+          </p>
+          <div id="action-last-signal" class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+            近期訊號：計算中...
+          </div>
+          <p class="mt-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+            * 情緒訊號屬量化輔助參考，非投資建議，實戰請搭配大盤趨勢與停損紀律。
+          </p>
+        </div>
+      </div>
+
+      <!-- 卡片 0.5：新聞歸納個股投資建議 (依新聞情緒、聲量與關鍵題材即時評級) -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <span>💡</span> 新聞歸納：個股投資建議
+          </h2>
+          <span id="stock-recs-count" class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+            偵測 0 檔
+          </span>
+        </div>
+
+        <!-- 建議分類頁籤：偏多推薦 / 利空警戒 / 全部標的 -->
+        <div class="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] mb-3">
+          <button data-rec-tab="bullish" class="rec-tab-btn py-1.5 rounded-lg font-bold bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm cursor-pointer transition-all">
+            🔥 偏多推薦
+          </button>
+          <button data-rec-tab="bearish" class="rec-tab-btn py-1.5 rounded-lg font-bold text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60 cursor-pointer transition-all">
+            ⚠️ 利空警戒
+          </button>
+          <button data-rec-tab="all" class="rec-tab-btn py-1.5 rounded-lg font-bold text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60 cursor-pointer transition-all">
+            📊 全部標的
+          </button>
+        </div>
+
+        <!-- 個股建議卡片列表 -->
+        <div id="stock-recs-list" class="space-y-2.5 max-h-[430px] overflow-y-auto pr-1">
+          <div class="py-6 text-center text-xs text-slate-400">正在從新聞流歸納個股多空題材...</div>
+        </div>
+
+        <p class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-400 dark:text-slate-500 leading-relaxed">
+          * 依據新聞出現頻率、時間加權情緒分與命中關鍵字自動歸納，點擊可篩選相關新聞或即時深挖最新報導，非正式投資建議。
+        </p>
+      </div>
+
+      <!-- 卡片 1：自訂美股個股即時追蹤 (直接呼叫即時搜尋 RSS) -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <span>🔍</span> 自訂個股即時新聞追蹤
+          </h2>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+            即時抓取
+          </span>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">
+          輸入美股代碼或關鍵字（如 <span class="font-mono text-sky-600 dark:text-sky-400">PLTR</span>、<span class="font-mono text-sky-600 dark:text-sky-400">CEG</span>、<span class="font-mono text-sky-600 dark:text-sky-400">輝達</span>），立即向新聞源拉取最新專題快訊。
+        </p>
+        <form id="custom-query-form" class="flex gap-2">
+          <input id="custom-query-input" type="text" placeholder="輸入代碼或主題..."
+            class="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/50" />
+          <button type="submit" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-xs font-bold transition-colors shrink-0 cursor-pointer">
+            即時抓取
+          </button>
+        </form>
+        <!-- 快速熱門個股按鈕 -->
+        <div class="mt-3 flex flex-wrap gap-1.5" id="quick-tickers">
+          <!-- 由 JS 渲染 -->
+        </div>
+      </div>
+
+      <!-- 卡片 2：今日熱門關鍵字統計 (從新聞流即時分析) -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 mb-3">
+          <span>🔥</span> 盤面熱議焦點統計
+        </h2>
+        <div id="trending-topics" class="flex flex-wrap gap-2">
+          <!-- 由 JS 動態統計 -->
+        </div>
+      </div>
+
+      <!-- 卡片 3：新聞來源監控與說明 -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <span>📡</span> 即時新聞來源狀態
+          </h2>
+          <button id="btn-toggle-demo" class="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer">
+            切換模式
+          </button>
+        </div>
+        <div id="source-status-list" class="space-y-2 text-xs">
+          <!-- 由 JS 動態顯示各 RSS 來源連線狀態 -->
+        </div>
+        <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+          本頁採純前端 HTML 架構，透過公開 RSS 介面即時彙整 Google 財經新聞（涵蓋 MoneyDJ、鉅亨網、經濟日報、工商時報）與 Yahoo Finance / CNBC 外電快訊。
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- 4. 新聞快速閱讀 Modal 視窗 -->
+  <div id="reader-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <!-- Modal Header -->
+      <div class="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span id="modal-category" class="px-2 py-0.5 text-[11px] font-bold rounded-md bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">美股</span>
+          <span id="modal-source" class="text-xs font-semibold text-slate-600 dark:text-slate-300">來源媒體</span>
+          <span id="modal-time" class="text-xs font-mono text-slate-400">--:--</span>
+        </div>
+        <button id="btn-close-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 overflow-y-auto space-y-4">
+        <h3 id="modal-title" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-snug">
+          新聞標題
+        </h3>
+        <div id="modal-tickers" class="flex flex-wrap gap-1.5"></div>
+        <!-- 關鍵字利多/利空評分明細區塊 -->
+        <div id="modal-sentiment-box" class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2">
+          <!-- 由 JS 動態填入評分與命中關鍵字 -->
+        </div>
+        <div id="modal-snippet" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
+          新聞摘要載入中...
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button id="btn-modal-bookmark" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-400 transition-colors cursor-pointer">
+            <span>☆</span> 收藏快訊
+          </button>
+          <button id="btn-modal-copy" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-400 transition-colors cursor-pointer">
+            📋 複製標題連結
+          </button>
+        </div>
+        <a id="btn-modal-link" href="#" target="_blank" rel="noopener noreferrer"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-sm transition-colors">
+          前往原文閱讀 ↗
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 輕量 Toast 通知容器 (取代 alert) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =====================================================================
+         1. 設定與狀態管理
+         ===================================================================== */
+      const CATEGORIES = [
+        { id: 'all', label: '🔥 全部即時' },
+        { id: 'us_market', label: '🇺🇸 美股焦點' },
+        { id: 'ai_semi', label: '🤖 AI 與半導體' },
+        { id: 'macro_fed', label: '🏛️ 總經與 Fed' },
+        { id: 'earnings', label: '📊 財報與個股' },
+        { id: 'global_en', label: '🌐 英文外電' },
+        { id: 'saved', label: '⭐ 我的收藏' }
+      ];
+
+      // 預設即時 RSS 新聞源（透過 CORS 友善介面抓取真實即時新聞）
+      const RSS_FEEDS = [
+        {
+          id: 'gnews_us',
+          name: '美股即時焦點 (繁中彙整)',
+          category: 'us_market',
+          url: 'https://news.google.com/rss/search?q=%E7%BE%8E%E8%82%A1+OR+%E9%82%A3%E6%96%AF%E9%81%94%E5%85%8B+OR+%E6%A8%99%E6%99%AE500+when:3d&hl=zh-TW&gl=TW&ceid=TW:zh-Hant'
+        },
+        {
+          id: 'gnews_ai',
+          name: 'AI 與半導體 / 費半快訊',
+          category: 'ai_semi',
+          url: 'https://news.google.com/rss/search?q=%E8%BC%9D%E9%81%94+OR+%E5%8F%B0%E7%A9%8D%E9%9B%BBADR+OR+%E8%B2%BB%E5%8D%8A+OR+AMD+OR+%E5%8D%8A%E5%B0%8E%E9%AB%94+when:3d&hl=zh-TW&gl=TW&ceid=TW:zh-Hant'
+        },
+        {
+          id: 'gnews_fed',
+          name: '美國總經 / Fed 聯準會',
+          category: 'macro_fed',
+          url: 'https://news.google.com/rss/search?q=%E8%81%AF%E6%BA%96%E6%9C%83+OR+Fed+OR+%E7%BE%8E%E5%82%B5+OR+CPI+%E7%BE%8E%E5%9C%8B+when:3d&hl=zh-TW&gl=TW&ceid=TW:zh-Hant'
+        },
+        {
+          id: 'gnews_earn',
+          name: '美股財報與科技巨頭',
+          category: 'earnings',
+          url: 'https://news.google.com/rss/search?q=%E7%BE%8E%E8%82%A1%E8%B2%A1%E5%A0%B1+OR+%E7%89%B9%E6%96%AF%E6%8B%89+OR+%E8%98%8B%E6%9E%9C+%E8%82%A1%E5%83%B9+OR+%E5%BE%AE%E8%BB%9F+when:3d&hl=zh-TW&gl=TW&ceid=TW:zh-Hant'
+        },
+        {
+          id: 'yahoo_en',
+          name: 'Yahoo Finance US (外電)',
+          category: 'global_en',
+          url: 'https://finance.yahoo.com/news/rssindex'
+        }
+      ];
+
+      // 常見美股標的與關鍵字對照（含中文名稱與產業標籤，用於新聞標記與個股歸納建議）
+      const TICKER_PATTERNS = [
+        { ticker: 'NVDA', name: '輝達', sector: 'AI晶片', keywords: ['NVDA', '輝達', 'NVIDIA', '黃仁勳'] },
+        { ticker: 'TSM', name: '台積電ADR', sector: '晶圓代工', keywords: ['TSM', '台積電', 'TSMC'] },
+        { ticker: 'AAPL', name: '蘋果', sector: '消費科技', keywords: ['AAPL', '蘋果', 'Apple', 'iPhone'] },
+        { ticker: 'TSLA', name: '特斯拉', sector: '電動車/自駕', keywords: ['TSLA', '特斯拉', 'Tesla', '馬斯克'] },
+        { ticker: 'MSFT', name: '微軟', sector: '雲端AI', keywords: ['MSFT', '微軟', 'Microsoft'] },
+        { ticker: 'AMD', name: '超微', sector: 'AI晶片', keywords: ['AMD', '超微', '蘇姿丰'] },
+        { ticker: 'META', name: 'Meta', sector: '社群/AI', keywords: ['META', 'Meta', '祖克柏'] },
+        { ticker: 'GOOGL', name: 'Alphabet', sector: '搜尋/雲端', keywords: ['GOOGL', 'GOOG', 'Google', 'Alphabet'] },
+        { ticker: 'AMZN', name: '亞馬遜', sector: '雲端/電商', keywords: ['AMZN', '亞馬遜', 'Amazon', 'AWS'] },
+        { ticker: 'AVGO', name: '博通', sector: '客製化ASIC', keywords: ['AVGO', '博通', 'Broadcom'] },
+        { ticker: 'PLTR', name: 'Palantir', sector: '軍工AI代理', keywords: ['PLTR', 'Palantir'] },
+        { ticker: 'INTC', name: '英特爾', sector: '半導體', keywords: ['INTC', '英特爾', 'Intel'] },
+        { ticker: 'ORCL', name: '甲骨文', sector: 'AI雲端基建', keywords: ['ORCL', '甲骨文', 'Oracle'] },
+        { ticker: 'DELL', name: '戴爾', sector: 'AI伺服器', keywords: ['DELL', '戴爾', 'Dell'] },
+        { ticker: 'NOW', name: 'ServiceNow', sector: '企業AI代理', keywords: ['ServiceNow', '$NOW'] },
+        { ticker: 'SMCI', name: '美超微', sector: '液冷伺服器', keywords: ['SMCI', '美超微', 'Super Micro'] },
+        { ticker: 'MU', name: '美光', sector: 'HBM記憶體', keywords: ['美光', 'Micron', '$MU'] },
+        { ticker: 'ARM', name: '安謀', sector: '晶片IP', keywords: ['安謀', '$ARM', 'Arm Holdings'] },
+        { ticker: 'QCOM', name: '高通', sector: '邊緣AI晶片', keywords: ['QCOM', '高通', 'Qualcomm'] },
+        { ticker: 'CEG', name: 'Constellation', sector: '核能/自備電', keywords: ['CEG', 'Constellation Energy', '核電'] },
+        { ticker: 'VST', name: 'Vistra', sector: '電力基建', keywords: ['VST', 'Vistra'] },
+        { ticker: 'ETN', name: '伊頓', sector: '電網設備', keywords: ['ETN', 'Eaton', '伊頓'] },
+        { ticker: 'BE', name: 'Bloom Energy', sector: '燃料電池', keywords: ['Bloom Energy', '$BE', '燃料電池'] },
+        { ticker: 'POWL', name: 'Powell', sector: '微電網配電', keywords: ['POWL', 'Powell Industries'] },
+        { ticker: 'MARA', name: 'MARA', sector: '算力/電力轉型', keywords: ['MARA', 'Marathon Digital'] },
+        { ticker: 'Fed', name: '聯準會', sector: '總經政策', isMacro: true, keywords: ['Fed', '聯準會', '鮑爾', '降息', '利率'] }
+      ];
+
+      const TICKER_META_MAP = Object.fromEntries(TICKER_PATTERNS.map(t => [t.ticker, t]));
+
+      // 模擬指數報價基礎資料
+      const INDICES = [
+        { symbol: '道瓊 DJI', price: 43850.42, changePct: 0.42 },
+        { symbol: '標普 S&P500', price: 6042.18, changePct: 0.68 },
+        { symbol: '那斯達克 IXIC', price: 19785.65, changePct: 1.12 },
+        { symbol: '費半 SOX', price: 5148.90, changePct: 1.85 },
+        { symbol: '台積電ADR', price: 206.45, changePct: 2.14 },
+        { symbol: '美債10Y', price: 4.382, changePct: -0.55, isYield: true }
+      ];
+
+      // 中英文財經利多 / 利空關鍵字權重字典（用於 -10 ~ +10 評分）
+      const SENTIMENT_LEXICON = [
+        // 強力利多 (+4 ~ +5)
+        { word: '飆漲', weight: 5 }, { word: '暴漲', weight: 5 }, { word: '井噴', weight: 5 },
+        { word: '歷史新高', weight: 5 }, { word: '創歷史新高', weight: 5 }, { word: '大漲', weight: 4 },
+        { word: '狂飆', weight: 4 }, { word: '遠超預期', weight: 4 }, { word: '大幅優於預期', weight: 4 },
+        { word: '供不應求', weight: 4 }, { word: 'surge', weight: 4 }, { word: 'soar', weight: 5 },
+        { word: 'record high', weight: 5 }, { word: 'blowout', weight: 4 }, { word: 'skyrocket', weight: 5 },
+
+        // 中度利多 (+2 ~ +3)
+        { word: '勁揚', weight: 3 }, { word: '強勁', weight: 3 }, { word: '優於預期', weight: 3 },
+        { word: '上調', weight: 3 }, { word: '上修', weight: 3 }, { word: '創高', weight: 3 },
+        { word: '新高', weight: 3 }, { word: '突破', weight: 2 }, { word: '走強', weight: 2 },
+        { word: '走揚', weight: 2 }, { word: '反彈', weight: 2 }, { word: '樂觀', weight: 2 },
+        { word: '利多', weight: 3 }, { word: '看好', weight: 2 }, { word: '買進', weight: 2 },
+        { word: '加碼', weight: 2 }, { word: '獲利成長', weight: 3 }, { word: '營收成長', weight: 3 },
+        { word: '高成長', weight: 3 }, { word: '降息', weight: 2 }, { word: '降溫', weight: 2 },
+        { word: '軟著陸', weight: 3 }, { word: '青睞', weight: 2 }, { word: 'rally', weight: 3 },
+        { word: 'beat', weight: 3 }, { word: 'boost', weight: 2 }, { word: 'upgrade', weight: 3 },
+        { word: 'bullish', weight: 3 }, { word: 'jump', weight: 3 }, { word: 'gain', weight: 2 },
+        { word: 'growth', weight: 2 }, { word: 'accelerate', weight: 2 }, { word: 'outperform', weight: 3 },
+
+        // 輕度利多 (+1)
+        { word: '回溫', weight: 1 }, { word: '支撐', weight: 1 }, { word: '穩固', weight: 1 },
+        { word: '韌性', weight: 1 }, { word: '受惠', weight: 2 }, { word: '擴大', weight: 1 },
+        { word: 'steady', weight: 1 }, { word: 'higher', weight: 2 }, { word: 'positive', weight: 2 },
+
+        // 強力利空 (-4 ~ -5)
+        { word: '暴跌', weight: -5 }, { word: '崩盤', weight: -5 }, { word: '重挫', weight: -4 },
+        { word: '跳水', weight: -4 }, { word: '血洗', weight: -5 }, { word: '破產', weight: -5 },
+        { word: '違約', weight: -5 }, { word: '衰退', weight: -4 }, { word: '遠遜預期', weight: -4 },
+        { word: '大跌', weight: -4 }, { word: 'plunge', weight: -5 }, { word: 'crash', weight: -5 },
+        { word: 'tumble', weight: -4 }, { word: 'collapse', weight: -5 }, { word: 'recession', weight: -4 },
+
+        // 中度利空 (-2 ~ -3)
+        { word: '下跌', weight: -2 }, { word: '下挫', weight: -3 }, { word: '走弱', weight: -2 },
+        { word: '回檔', weight: -2 }, { word: '拉回', weight: -2 }, { word: '下修', weight: -3 },
+        { word: '下調', weight: -3 }, { word: '不如預期', weight: -3 }, { word: '遜於預期', weight: -3 },
+        { word: '利空', weight: -3 }, { word: '賣壓', weight: -3 }, { word: '拋售', weight: -3 },
+        { word: '看空', weight: -3 }, { word: '裁員', weight: -3 }, { word: '赤字', weight: -2 },
+        { word: '通膨升溫', weight: -3 }, { word: '黏性', weight: -2 }, { word: '升息', weight: -3 },
+        { word: '關稅', weight: -2 }, { word: '制裁', weight: -3 }, { word: '禁令', weight: -3 },
+        { word: '反壟斷', weight: -2 }, { word: '調查', weight: -2 }, { word: '虧損', weight: -3 },
+        { word: '警告', weight: -2 }, { word: '承壓', weight: -2 }, { word: 'slump', weight: -3 },
+        { word: 'drop', weight: -2 }, { word: 'fall', weight: -2 }, { word: 'miss', weight: -3 },
+        { word: 'downgrade', weight: -3 }, { word: 'bearish', weight: -3 }, { word: 'tariff', weight: -2 },
+        { word: 'selloff', weight: -3 }, { word: 'sell-off', weight: -3 }, { word: 'layoff', weight: -3 },
+        { word: 'warning', weight: -2 }, { word: 'inflation', weight: -2 }, { word: 'loss', weight: -2 },
+
+        // 輕度利空 (-1)
+        { word: '震盪', weight: -1 }, { word: '觀望', weight: -1 }, { word: '審慎', weight: -1 },
+        { word: '壓力', weight: -1 }, { word: '擔憂', weight: -2 }, { word: '疑慮', weight: -2 },
+        { word: '風險', weight: -1 }, { word: 'concern', weight: -2 }, { word: 'fear', weight: -2 },
+        { word: 'risk', weight: -1 }, { word: 'cautious', weight: -1 }
+      ];
+
+      /**
+       * 根據新聞標題與摘要關鍵字判讀利多/利空程度，回傳 -10 到 +10 評分與命中明細
+       */
+      function analyzeSentiment(title, snippet) {
+        const safeTitle = (title || '').toLowerCase();
+        const safeSnippet = (snippet || '').toLowerCase();
+        let rawScore = 0;
+        const matched = [];
+        const usedWords = new Set();
+
+        for (const entry of SENTIMENT_LEXICON) {
+          const kw = entry.word.toLowerCase();
+          const inTitle = safeTitle.includes(kw);
+          const inSnippet = safeSnippet.includes(kw);
+
+          if ((inTitle || inSnippet) && !usedWords.has(kw)) {
+            usedWords.add(kw);
+            const appliedWeight = inTitle
+              ? Math.round(entry.weight * 1.25)
+              : Math.round(entry.weight * 0.8) || (entry.weight > 0 ? 1 : -1);
+            rawScore += appliedWeight;
+            matched.push({ word: entry.word, weight: appliedWeight });
+          }
+        }
+
+        const score = Math.max(-10, Math.min(10, Math.round(rawScore)));
+        let label = '中性';
+        if (score >= 6) label = '強力利多';
+        else if (score >= 2) label = '偏多';
+        else if (score <= -6) label = '強力利空';
+        else if (score <= -2) label = '偏空';
+
+        matched.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
+
+        return { score, label, matched: matched.slice(0, 8) };
+      }
+
+      const state = {
+        allNews: [],
+        seenIds: new Set(),
+        bookmarks: new Set(JSON.parse(localStorage.getItem('us_news_bookmarks_v1') || '[]')),
+        savedItems: JSON.parse(localStorage.getItem('us_news_saved_items_v1') || '{}'),
+        activeCategory: 'all',
+        sentimentFilter: 'all',
+        recTab: 'bullish',
+        searchQuery: '',
+        refreshIntervalSec: 60,
+        countdownSec: 60,
+        isFetching: false,
+        demoMode: false,
+        soundEnabled: false,
+        displayLimit: 40,
+        sourceStatuses: {},
+        activeModalItem: null,
+        chartDays: 30,
+        showMa5: true,
+        showSpx: true,
+        showIxic: true,
+        showSignals: true,
+        signalStrategy: 'hybrid',
+        chartCollapsed: false,
+        dailyHistory: JSON.parse(localStorage.getItem('us_news_daily_sentiment_v1') || '{}'),
+        chartHoverIndex: -1,
+        currentChartSeries: [],
+        indexHistory: { spx: {}, ixic: {}, isLive: false }
+      };
+
+      let countdownTimer = null;
+
+      /* =====================================================================
+         1.5 過去 30 天每日情緒統計、大盤歷史走勢抓取與資料序列建構
+         ===================================================================== */
+      function getDateKey(ts) {
+        const d = new Date(ts);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function syncDailySentimentFromNews() {
+        if (!state.allNews.length) return;
+        const grouped = {};
+        state.allNews.forEach(item => {
+          if (!item.sentiment) {
+            item.sentiment = analyzeSentiment(item.title, item.snippet);
+          }
+          const key = getDateKey(item.timestamp);
+          if (!grouped[key]) grouped[key] = { sum: 0, count: 0 };
+          grouped[key].sum += item.sentiment.score;
+          grouped[key].count += 1;
+        });
+
+        let updated = false;
+        Object.entries(grouped).forEach(([key, val]) => {
+          const avg = +(val.sum / val.count).toFixed(2);
+          state.dailyHistory[key] = { score: avg, count: val.count };
+          updated = true;
+        });
+
+        if (updated) {
+          try {
+            localStorage.setItem('us_news_daily_sentiment_v1', JSON.stringify(state.dailyHistory));
+          } catch (e) {}
+        }
+      }
+
+      async function fetchYahooIndexSeries(symbol) {
+        const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`;
+        const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        try {
+          const res = await fetch(proxyUrl, { signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) return null;
+          const wrapper = await res.json();
+          const data = JSON.parse(wrapper.contents || '{}');
+          const result = data?.chart?.result?.[0];
+          const timestamps = result?.timestamp || [];
+          const closes = result?.indicators?.quote?.[0]?.close || [];
+          const map = {};
+          for (let i = 0; i < timestamps.length; i++) {
+            const c = closes[i];
+            if (typeof c === 'number' && !isNaN(c)) {
+              map[getDateKey(timestamps[i] * 1000)] = +c.toFixed(2);
+            }
+          }
+          return Object.keys(map).length > 5 ? map : null;
+        } catch (e) {
+          clearTimeout(timer);
+          return null;
+        }
+      }
+
+      async function fetchMarketIndicesHistory() {
+        const [spxMap, ixicMap] = await Promise.all([
+          fetchYahooIndexSeries('^GSPC'),
+          fetchYahooIndexSeries('^IXIC')
+        ]);
+
+        const noteEl = document.getElementById('chart-index-source-note');
+        if (spxMap && ixicMap) {
+          state.indexHistory = { spx: spxMap, ixic: ixicMap, isLive: true };
+          if (noteEl) noteEl.textContent = '大盤走勢串接 Yahoo Finance 日收盤，以首日為 0% 換算累計漲跌幅';
+          renderMonthlySentimentChart();
+        } else {
+          state.indexHistory.isLive = false;
+          if (noteEl) noteEl.textContent = '大盤走勢為基準連動模擬（以首日為 0% 換算累計漲跌幅對照）';
+        }
+      }
+
+      function seededValue(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return ((h >>> 0) % 1000) / 1000;
+      }
+
+      function buildSentimentSeries(days) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const padDays = 4;
+        const totalDays = days + padDays;
+        const rawPoints = [];
+
+        let simSpx = 5880;
+        let simIxic = 19120;
+        let lastKnownSpx = null;
+        let lastKnownIxic = null;
+
+        for (let i = totalDays - 1; i >= 0; i--) {
+          const d = new Date(today.getTime() - i * 86400000);
+          const dateKey = getDateKey(d.getTime());
+          const label = `${d.getMonth() + 1}/${d.getDate()}`;
+          const realRec = state.dailyHistory[dateKey];
+
+          let score = 0;
+          let count = 0;
+          let isReal = false;
+
+          if (realRec && realRec.count > 0) {
+            score = realRec.score;
+            count = realRec.count;
+            isReal = true;
+          } else {
+            const wave = Math.sin((totalDays - i) * 0.42) * 3.1 + Math.cos((totalDays - i) * 0.19) * 1.4;
+            const noise = (seededValue(dateKey) - 0.5) * 2.6;
+            score = Math.max(-7.5, Math.min(7.5, +(wave + noise).toFixed(1)));
+          }
+
+          let spxClose;
+          let ixicClose;
+          if (state.indexHistory.isLive) {
+            if (state.indexHistory.spx[dateKey]) lastKnownSpx = state.indexHistory.spx[dateKey];
+            if (state.indexHistory.ixic[dateKey]) lastKnownIxic = state.indexHistory.ixic[dateKey];
+            spxClose = lastKnownSpx;
+            ixicClose = lastKnownIxic;
+          } else {
+            const r1 = (seededValue(dateKey + '_spx') - 0.48) * 0.012 + score * 0.0016;
+            const r2 = (seededValue(dateKey + '_ixic') - 0.48) * 0.016 + score * 0.0023;
+            simSpx = +(simSpx * (1 + r1)).toFixed(2);
+            simIxic = +(simIxic * (1 + r2)).toFixed(2);
+            spxClose = simSpx;
+            ixicClose = simIxic;
+          }
+
+          rawPoints.push({ dateKey, label, score, count, isReal, spxClose, ixicClose });
+        }
+
+        const firstValidSpx = rawPoints.find(p => p.spxClose != null)?.spxClose || 5950;
+        const firstValidIxic = rawPoints.find(p => p.ixicClose != null)?.ixicClose || 19400;
+        rawPoints.forEach(p => {
+          if (p.spxClose == null) p.spxClose = firstValidSpx;
+          if (p.ixicClose == null) p.ixicClose = firstValidIxic;
+        });
+
+        for (let i = 0; i < rawPoints.length; i++) {
+          const start = Math.max(0, i - 4);
+          let sum = 0;
+          for (let j = start; j <= i; j++) sum += rawPoints[j].score;
+          rawPoints[i].ma5 = +(sum / (i - start + 1)).toFixed(2);
+        }
+
+        const series = rawPoints.slice(padDays);
+        const baseSpx = series[0]?.spxClose || 1;
+        const baseIxic = series[0]?.ixicClose || 1;
+        series.forEach(pt => {
+          pt.spxPct = +(((pt.spxClose - baseSpx) / baseSpx) * 100).toFixed(2);
+          pt.ixicPct = +(((pt.ixicClose - baseIxic) / baseIxic) * 100).toFixed(2);
+        });
+
+        computeSentimentSignals(series, state.signalStrategy);
+        return series;
+      }
+
+      function computeSentimentSignals(series, strategy) {
+        let lastSignalType = null;
+        let lastSignalIdx = -99;
+
+        for (let i = 1; i < series.length; i++) {
+          const prev = series[i - 1];
+          const curr = series[i];
+          curr.signal = null;
+          curr.signalReason = '';
+
+          const canTrigger = (type) => !(lastSignalType === type && (i - lastSignalIdx) <= 2);
+
+          const isExtremeBuy = (curr.score <= -3.2 && curr.score > prev.score) || (curr.score <= -4.8 && prev.score > -4.8);
+          const isExtremeSell = (curr.score >= 3.8 && curr.score < prev.score) || (curr.score >= 5.0 && prev.score < 5.0);
+
+          const crossThreshold = strategy === 'hybrid' ? 0.65 : 0.35;
+          const isGoldenCross = prev.score <= prev.ma5 && curr.score > curr.ma5 && (curr.score - curr.ma5) >= crossThreshold;
+          const isDeathCross = prev.score >= prev.ma5 && curr.score < curr.ma5 && (curr.ma5 - curr.score) >= crossThreshold;
+
+          if (strategy === 'contrarian') {
+            if (isExtremeBuy && canTrigger('BUY')) {
+              curr.signal = 'BUY';
+              curr.signalReason = curr.score <= -4.8 ? '情緒進入極度恐慌區 (左側分批低吸)' : '恐慌超賣止跌回升 (逆勢買點)';
+            } else if (isExtremeSell && canTrigger('SELL')) {
+              curr.signal = 'SELL';
+              curr.signalReason = curr.score >= 5.0 ? '情緒進入極度過熱區 (警戒減碼)' : '高檔樂觀動能鈍化 (獲利了結)';
+            }
+          } else if (strategy === 'momentum') {
+            if (isGoldenCross && canTrigger('BUY')) {
+              curr.signal = 'BUY';
+              curr.signalReason = '日情緒向上突破 MA5 均線 (多頭動能轉強)';
+            } else if (isDeathCross && canTrigger('SELL')) {
+              curr.signal = 'SELL';
+              curr.signalReason = '日情緒向下跌破 MA5 均線 (多頭動能轉弱)';
+            }
+          } else {
+            if (isExtremeBuy && canTrigger('BUY')) {
+              curr.signal = 'BUY';
+              curr.signalReason = '逆勢極值：恐慌超賣反彈 (左側低吸)';
+            } else if (isExtremeSell && canTrigger('SELL')) {
+              curr.signal = 'SELL';
+              curr.signalReason = '逆勢極值：情緒過熱警戒 (分批獲利)';
+            } else if (isGoldenCross && canTrigger('BUY')) {
+              curr.signal = 'BUY';
+              curr.signalReason = '順勢動能：向上突破 MA5 黃金交叉';
+            } else if (isDeathCross && canTrigger('SELL')) {
+              curr.signal = 'SELL';
+              curr.signalReason = '順勢動能：向下跌破 MA5 死亡交叉';
+            }
+          }
+
+          if (curr.signal) {
+            lastSignalType = curr.signal;
+            lastSignalIdx = i;
+          }
+        }
+      }
+
+      function renderSentimentActionBox(series) {
+        const badgeEl = document.getElementById('action-stance-badge');
+        const reasonEl = document.getElementById('action-reason-text');
+        const lastSigEl = document.getElementById('action-last-signal');
+        if (!badgeEl || !reasonEl || !lastSigEl || !series.length) return;
+
+        const latest = series[series.length - 1];
+        const prev = series.length >= 2 ? series[series.length - 2] : latest;
+        const s = latest.score;
+        const ma5 = latest.ma5;
+
+        let stanceText = '🟡 觀望 / 續抱';
+        let stanceCls = 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+        let reasonText = `當前情緒 (${s > 0 ? '+' : ''}${s.toFixed(1)}) 與 MA5 (${ma5 > 0 ? '+' : ''}${ma5.toFixed(1)}) 處於中性區間，未達極端買賣門檻，建議依既有部位續抱並觀察大盤量能。`;
+
+        if (s <= -3.5) {
+          stanceText = '🟢 恐慌分批買點';
+          stanceCls = 'bg-emerald-600 text-white border-emerald-500';
+          reasonText = `市場情緒落入深度悲觀 (${s.toFixed(1)})，歷史上屬高勝率左側超賣區，可考慮逢低分批佈局權值或 ETF，並嚴設停損。`;
+        } else if (s >= 4.2) {
+          stanceText = '🔴 過熱分批賣點';
+          stanceCls = 'bg-rose-600 text-white border-rose-500';
+          reasonText = `市場情緒高度樂觀 (+${s.toFixed(1)})，短線追高風險升溫，建議分批獲利了結或拉高移動停利，避免情緒反轉回檔。`;
+        } else if (s > ma5 + 0.4 && s >= prev.score) {
+          stanceText = '🟢 偏多順勢布局';
+          stanceCls = 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30';
+          reasonText = `日情緒 (${s > 0 ? '+' : ''}${s.toFixed(1)}) 站上 MA5 (${ma5 > 0 ? '+' : ''}${ma5.toFixed(1)}) 且動能向上，消息面偏多發酵，適合順勢偏多操作。`;
+        } else if (s < ma5 - 0.4 && s <= prev.score) {
+          stanceText = '🔴 轉弱防禦減碼';
+          stanceCls = 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
+          reasonText = `日情緒 (${s > 0 ? '+' : ''}${s.toFixed(1)}) 跌破 MA5 (${ma5 > 0 ? '+' : ''}${ma5.toFixed(1)}) 且走勢轉弱，建議降低槓桿或逢反彈減碼防禦。`;
+        }
+
+        badgeEl.textContent = stanceText;
+        badgeEl.className = `px-2 py-0.5 rounded-lg text-[11px] font-extrabold border ${stanceCls}`;
+        reasonEl.textContent = reasonText;
+
+        let recentSig = null;
+        for (let i = series.length - 1; i >= 0; i--) {
+          if (series[i].signal) {
+            recentSig = series[i];
+            break;
+          }
+        }
+        if (recentSig) {
+          const isBuy = recentSig.signal === 'BUY';
+          const tagHtml = isBuy
+            ? '<span class="text-emerald-600 dark:text-emerald-400 font-extrabold">▲ 買點</span>'
+            : '<span class="text-rose-600 dark:text-rose-400 font-extrabold">▼ 賣點</span>';
+          lastSigEl.innerHTML = `最近訊號 (${recentSig.label})：${tagHtml} — ${recentSig.signalReason}`;
+        } else {
+          lastSigEl.textContent = `最近 ${state.chartDays} 天內尚未觸發強烈買賣訊號`;
+        }
+      }
+
+      /* =====================================================================
+         1.8 新聞歸納個股投資建議引擎
+         ===================================================================== */
+      function computeStockRecommendations() {
+        const now = Date.now();
+        const buckets = {};
+
+        state.allNews.forEach(item => {
+          if (!item.sentiment) {
+            item.sentiment = analyzeSentiment(item.title, item.snippet);
+          }
+          // 越近期的新聞給予較高的時間衰減權重 (24小時內 1.3x，48小時內 1.0x，其餘 0.75x)
+          const ageHours = Math.max(0, (now - item.timestamp) / 3600000);
+          const timeWeight = ageHours <= 24 ? 1.3 : (ageHours <= 48 ? 1.0 : 0.75);
+
+          (item.tickers || []).forEach(tk => {
+            const meta = TICKER_META_MAP[tk];
+            if (meta && meta.isMacro) return; // 排除 Fed 等總經標籤
+
+            if (!buckets[tk]) {
+              buckets[tk] = {
+                ticker: tk,
+                name: meta ? meta.name : tk,
+                sector: meta ? meta.sector : '美股標的',
+                mentions: 0,
+                weightedSum: 0,
+                weightTotal: 0,
+                bullCount: 0,
+                bearCount: 0,
+                neuCount: 0,
+                keywordImpact: {},
+                latestItem: item
+              };
+            }
+
+            const b = buckets[tk];
+            b.mentions += 1;
+            b.weightedSum += item.sentiment.score * timeWeight;
+            b.weightTotal += timeWeight;
+
+            if (item.sentiment.score > 0) b.bullCount += 1;
+            else if (item.sentiment.score < 0) b.bearCount += 1;
+            else b.neuCount += 1;
+
+            if (item.timestamp > b.latestItem.timestamp) {
+              b.latestItem = item;
+            }
+
+            (item.sentiment.matched || []).forEach(m => {
+              b.keywordImpact[m.word] = (b.keywordImpact[m.word] || 0) + m.weight;
+            });
+          });
+        });
+
+        const list = Object.values(buckets).map(b => {
+          const avgScore = b.weightTotal > 0 ? +(b.weightedSum / b.weightTotal).toFixed(1) : 0;
+          // 綜合信心分數：平均分數 × (1 + 聲量加權)
+          const confidence = +(avgScore * (1 + Math.min(0.6, Math.log2(b.mentions) * 0.25))).toFixed(2);
+
+          const topKeywords = Object.entries(b.keywordImpact)
+            .sort((a, bPair) => Math.abs(bPair[1]) - Math.abs(a[1]))
+            .slice(0, 4)
+            .map(([word, weight]) => ({ word, weight }));
+
+          let stance = 'neutral';
+          let actionLabel = '中性觀察';
+          let badgeCls = 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+
+          if (avgScore >= 4.0) {
+            stance = 'bullish';
+            actionLabel = '強力關注・偏多佈局';
+            badgeCls = 'bg-emerald-600 text-white border-emerald-500';
+          } else if (avgScore >= 1.5) {
+            stance = 'bullish';
+            actionLabel = '題材偏多・逢低留意';
+            badgeCls = 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30';
+          } else if (avgScore <= -4.0) {
+            stance = 'bearish';
+            actionLabel = '利空警戒・建議避開';
+            badgeCls = 'bg-rose-600 text-white border-rose-500';
+          } else if (avgScore <= -1.5) {
+            stance = 'bearish';
+            actionLabel = '短線承壓・謹慎觀望';
+            badgeCls = 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
+          }
+
+          const kwNames = topKeywords.slice(0, 3).map(k => `「${k.word}」`).join('、');
+          let rationale = '';
+          if (stance === 'bullish') {
+            rationale = `近 ${b.mentions} 則快訊加權情緒 ${avgScore > 0 ? '+' : ''}${avgScore.toFixed(1)}（${b.bullCount}多/${b.bearCount}空）${kwNames ? `，受 ${kwNames} 等正面催化驅動` : ''}，消息面具備延續性。`;
+          } else if (stance === 'bearish') {
+            rationale = `近 ${b.mentions} 則快訊加權情緒 ${avgScore.toFixed(1)}（${b.bullCount}多/${b.bearCount}空）${kwNames ? `，面臨 ${kwNames} 等風險干擾` : ''}，短線宜控管部位或待利空消化。`;
+          } else {
+            rationale = `近 ${b.mentions} 則快訊平均情緒 ${avgScore > 0 ? '+' : ''}${avgScore.toFixed(1)}（${b.bullCount}多/${b.bearCount}空），多空消息互見，建議等待更明確催化劑。`;
+          }
+
+          return {
+            ...b,
+            avgScore,
+            confidence,
+            topKeywords,
+            stance,
+            actionLabel,
+            badgeCls,
+            rationale
+          };
+        });
+
+        return list;
+      }
+
+      function renderStockRecommendations() {
+        const container = document.getElementById('stock-recs-list');
+        const countEl = document.getElementById('stock-recs-count');
+        if (!container || !countEl) return;
+
+        const allRecs = computeStockRecommendations();
+        countEl.textContent = `偵測 ${allRecs.length} 檔`;
+
+        let filtered = allRecs;
+        if (state.recTab === 'bullish') {
+          filtered = allRecs.filter(r => r.avgScore > 0).sort((a, b) => b.confidence - a.confidence);
+        } else if (state.recTab === 'bearish') {
+          filtered = allRecs.filter(r => r.avgScore < 0).sort((a, b) => a.confidence - b.confidence);
+        } else {
+          filtered = [...allRecs].sort((a, b) => Math.abs(b.confidence) - Math.abs(a.confidence));
+        }
+
+        if (filtered.length === 0) {
+          const emptyMsg = state.recTab === 'bullish'
+            ? '目前新聞流中尚未偵測到明顯偏多之個股標的'
+            : state.recTab === 'bearish'
+              ? '目前新聞流中尚無明顯利空警戒個股 👍'
+              : '尚無足夠新聞樣本可歸納個股建議';
+          container.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">${emptyMsg}</div>`;
+          return;
+        }
+
+        container.innerHTML = filtered.slice(0, 10).map(rec => {
+          const scoreStr = `${rec.avgScore > 0 ? '+' : ''}${rec.avgScore.toFixed(1)}`;
+          const kwHtml = rec.topKeywords.map(k => {
+            const pos = k.weight > 0;
+            const cls = pos
+              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+              : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300';
+            return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${cls}">${pos ? '+' : ''}${escapeHtml(k.word)}</span>`;
+          }).join('');
+
+          return `
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 hover:border-sky-400/70 dark:hover:border-sky-500/60 transition-all">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="font-mono text-sm font-black text-sky-600 dark:text-sky-400">$${rec.ticker}</span>
+                    <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100">${escapeHtml(rec.name)}</span>
+                    <span class="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${escapeHtml(rec.sector)}</span>
+                  </div>
+                </div>
+                <span class="shrink-0 px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${rec.badgeCls}">
+                  ${rec.actionLabel} (${scoreStr})
+                </span>
+              </div>
+
+              <p class="mt-1.5 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                ${escapeHtml(rec.rationale)}
+              </p>
+
+              ${kwHtml ? `<div class="mt-2 flex flex-wrap gap-1">${kwHtml}</div>` : ''}
+
+              <div class="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2">
+                <span class="text-[10px] text-slate-400 truncate flex-1" title="${escapeHtml(rec.latestItem.title)}">
+                  最新：${escapeHtml(rec.latestItem.title)}
+                </span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button data-rec-filter="${rec.ticker}" class="rec-filter-btn px-2 py-0.5 rounded-md text-[10px] font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-sky-500 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer transition-colors">
+                    篩選
+                  </button>
+                  <button data-rec-fetch="${rec.ticker}" class="rec-fetch-btn px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer transition-colors">
+                    深挖
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        container.querySelectorAll('.rec-filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => applyQuickSearch(btn.dataset.recFilter));
+        });
+        container.querySelectorAll('.rec-fetch-btn').forEach(btn => {
+          btn.addEventListener('click', () => fetchCustomTickerNews(btn.dataset.recFetch));
+        });
+      }
+
+      /**
+       * 繪製響應式高解析度「過去一個月每日市場情緒 vs 美股大盤」雙軸曲線圖
+       */
+      function renderMonthlySentimentChart() {
+        syncDailySentimentFromNews();
+        const series = buildSentimentSeries(state.chartDays);
+        state.currentChartSeries = series;
+        renderSentimentActionBox(series);
+
+        if (series.length > 0) {
+          const avg = series.reduce((acc, p) => acc + p.score, 0) / series.length;
+          let maxPt = series[0];
+          let minPt = series[0];
+          let bullDays = 0;
+          let bearDays = 0;
+
+          series.forEach(p => {
+            if (p.score > maxPt.score) maxPt = p;
+            if (p.score < minPt.score) minPt = p;
+            if (p.score > 0.2) bullDays++;
+            else if (p.score < -0.2) bearDays++;
+          });
+
+          const lastPt = series[series.length - 1];
+          const spxStr = `${lastPt.spxPct >= 0 ? '+' : ''}${lastPt.spxPct.toFixed(2)}%`;
+          const ixicStr = `${lastPt.ixicPct >= 0 ? '+' : ''}${lastPt.ixicPct.toFixed(2)}%`;
+          const perfEl = document.getElementById('chart-index-perf');
+          if (perfEl) {
+            perfEl.textContent = `S&P500 ${spxStr} | NASDAQ ${ixicStr}`;
+          }
+
+          const avgStr = `${avg > 0 ? '+' : ''}${avg.toFixed(1)}`;
+          const avgEl = document.getElementById('stat-month-avg');
+          avgEl.textContent = avgStr;
+          avgEl.className = `font-mono text-base font-extrabold mt-0.5 ${avg >= 0.5 ? 'text-emerald-600 dark:text-emerald-400' : avg <= -0.5 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'}`;
+
+          document.getElementById('chart-period-summary').textContent = `${state.chartDays}日均分: ${avgStr}`;
+          document.getElementById('stat-month-max').textContent = `${maxPt.score > 0 ? '+' : ''}${maxPt.score.toFixed(1)} (${maxPt.label})`;
+          document.getElementById('stat-month-min').textContent = `${minPt.score > 0 ? '+' : ''}${minPt.score.toFixed(1)} (${minPt.label})`;
+          document.getElementById('stat-month-ratio').innerHTML = `<span class="text-emerald-600 dark:text-emerald-400">${bullDays}多</span> / <span class="text-rose-600 dark:text-rose-400">${bearDays}空</span>`;
+        }
+
+        if (state.chartCollapsed) return;
+
+        const wrap = document.getElementById('sentiment-canvas-wrap');
+        const canvas = document.getElementById('sentiment-trend-canvas');
+        if (!wrap || !canvas) return;
+
+        const rect = wrap.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        const isDark = document.documentElement.classList.contains('dark');
+        const hasOverlay = state.showSpx || state.showIxic;
+
+        const padLeft = 36;
+        const padRight = hasOverlay ? 46 : 16;
+        const padTop = 16;
+        const padBottom = 26;
+        const plotW = w - padLeft - padRight;
+        const plotH = h - padTop - padBottom;
+
+        ctx.clearRect(0, 0, w, h);
+
+        ctx.fillStyle = isDark ? '#0f172a' : '#f8fafc';
+        ctx.fillRect(0, 0, w, h);
+
+        const toX = (idx) => padLeft + (series.length <= 1 ? plotW / 2 : (idx / (series.length - 1)) * plotW);
+        const toY = (val) => padTop + ((10 - val) / 20) * plotH;
+        const zeroY = toY(0);
+
+        let maxAbsPct = 2.0;
+        if (hasOverlay) {
+          series.forEach(pt => {
+            if (state.showSpx) maxAbsPct = Math.max(maxAbsPct, Math.abs(pt.spxPct));
+            if (state.showIxic) maxAbsPct = Math.max(maxAbsPct, Math.abs(pt.ixicPct));
+          });
+          maxAbsPct = Math.ceil(maxAbsPct * 1.15 * 2) / 2;
+        }
+        const toPctY = (pct) => padTop + ((maxAbsPct - pct) / (maxAbsPct * 2)) * plotH;
+
+        const yTicks = [10, 5, 0, -5, -10];
+        ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textBaseline = 'middle';
+
+        yTicks.forEach(tick => {
+          const y = toY(tick);
+          ctx.beginPath();
+          if (tick === 0) {
+            ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.55)' : 'rgba(100, 116, 139, 0.55)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 4]);
+          } else {
+            ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.25)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([]);
+          }
+          ctx.moveTo(padLeft, y);
+          ctx.lineTo(w - padRight, y);
+          ctx.stroke();
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = tick > 0 ? '#10b981' : tick < 0 ? '#f43f5e' : (isDark ? '#94a3b8' : '#64748b');
+          ctx.fillText(tick > 0 ? `+${tick}` : `${tick}`, padLeft - 6, y);
+
+          if (hasOverlay) {
+            const pctTick = (tick / 10) * maxAbsPct;
+            ctx.textAlign = 'left';
+            ctx.fillStyle = isDark ? '#94a3b8' : '#64748b';
+            const pctLabel = pctTick === 0 ? '0.0%' : `${pctTick > 0 ? '+' : ''}${pctTick.toFixed(1)}%`;
+            ctx.fillText(pctLabel, w - padRight + 5, y);
+          }
+        });
+        ctx.setLineDash([]);
+
+        const step = state.chartDays <= 7 ? 1 : (w < 520 ? 6 : 4);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = isDark ? '#94a3b8' : '#64748b';
+        series.forEach((pt, idx) => {
+          if (idx % step === 0 || idx === series.length - 1) {
+            ctx.fillText(pt.label, toX(idx), h - padBottom + 7);
+          }
+        });
+
+        if (series.length < 2) return;
+
+        const traceCurve = (points, getY) => {
+          ctx.beginPath();
+          points.forEach((pt, idx) => {
+            const x = toX(idx);
+            const y = getY(pt);
+            if (idx === 0) {
+              ctx.moveTo(x, y);
+            } else {
+              const prevX = toX(idx - 1);
+              const prevY = getY(points[idx - 1]);
+              const cpX = (prevX + x) / 2;
+              ctx.bezierCurveTo(cpX, prevY, cpX, y, x, y);
+            }
+          });
+        };
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(padLeft, padTop, plotW, zeroY - padTop);
+        ctx.clip();
+        traceCurve(series, pt => toY(pt.score));
+        ctx.lineTo(toX(series.length - 1), zeroY);
+        ctx.lineTo(toX(0), zeroY);
+        ctx.closePath();
+        const gradPos = ctx.createLinearGradient(0, padTop, 0, zeroY);
+        gradPos.addColorStop(0, 'rgba(16, 185, 129, 0.36)');
+        gradPos.addColorStop(1, 'rgba(16, 185, 129, 0.02)');
+        ctx.fillStyle = gradPos;
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(padLeft, zeroY, plotW, padTop + plotH - zeroY);
+        ctx.clip();
+        traceCurve(series, pt => toY(pt.score));
+        ctx.lineTo(toX(series.length - 1), zeroY);
+        ctx.lineTo(toX(0), zeroY);
+        ctx.closePath();
+        const gradNeg = ctx.createLinearGradient(0, zeroY, 0, padTop + plotH);
+        gradNeg.addColorStop(0, 'rgba(244, 63, 94, 0.02)');
+        gradNeg.addColorStop(1, 'rgba(244, 63, 94, 0.36)');
+        ctx.fillStyle = gradNeg;
+        ctx.fill();
+        ctx.restore();
+
+        const lineGrad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
+        lineGrad.addColorStop(0, '#10b981');
+        lineGrad.addColorStop(0.49, '#34d399');
+        lineGrad.addColorStop(0.51, '#fb7185');
+        lineGrad.addColorStop(1, '#f43f5e');
+
+        traceCurve(series, pt => toY(pt.score));
+        ctx.strokeStyle = lineGrad;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        if (state.showMa5) {
+          ctx.save();
+          traceCurve(series, pt => toY(pt.ma5));
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 3]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (state.showSpx) {
+          ctx.save();
+          traceCurve(series, pt => toPctY(pt.spxPct));
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (state.showIxic) {
+          ctx.save();
+          traceCurve(series, pt => toPctY(pt.ixicPct));
+          ctx.strokeStyle = '#a855f7';
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        series.forEach((pt, idx) => {
+          const x = toX(idx);
+          const y = toY(pt.score);
+          const isHovered = idx === state.chartHoverIndex;
+
+          if (pt.isReal || isHovered || state.chartDays <= 7) {
+            ctx.beginPath();
+            ctx.arc(x, y, isHovered ? 5.5 : (pt.isReal ? 4 : 3), 0, Math.PI * 2);
+            ctx.fillStyle = pt.score >= 0 ? '#10b981' : '#f43f5e';
+            ctx.fill();
+            ctx.lineWidth = isHovered ? 2.5 : 1.8;
+            ctx.strokeStyle = pt.isReal ? '#38bdf8' : (isDark ? '#0f172a' : '#ffffff');
+            ctx.stroke();
+          }
+
+          if (isHovered && state.showSpx) {
+            ctx.beginPath();
+            ctx.arc(x, toPctY(pt.spxPct), 4.2, 0, Math.PI * 2);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fill();
+            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+            ctx.stroke();
+          }
+          if (isHovered && state.showIxic) {
+            ctx.beginPath();
+            ctx.arc(x, toPctY(pt.ixicPct), 4.2, 0, Math.PI * 2);
+            ctx.fillStyle = '#a855f7';
+            ctx.fill();
+            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+            ctx.stroke();
+          }
+
+          if (state.showSignals && pt.signal) {
+            const isBuy = pt.signal === 'BUY';
+            const color = isBuy ? '#10b981' : '#f43f5e';
+            const offset = isBuy ? 14 : -14;
+            const markerY = Math.max(padTop + 12, Math.min(padTop + plotH - 12, y + offset));
+
+            ctx.save();
+            ctx.beginPath();
+            if (isBuy) {
+              ctx.moveTo(x, markerY - 6);
+              ctx.lineTo(x - 5.5, markerY + 3);
+              ctx.lineTo(x + 5.5, markerY + 3);
+            } else {
+              ctx.moveTo(x, markerY + 6);
+              ctx.lineTo(x - 5.5, markerY - 3);
+              ctx.lineTo(x + 5.5, markerY - 3);
+            }
+            ctx.closePath();
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+            ctx.stroke();
+
+            ctx.font = '800 9px Inter, system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = isBuy ? 'top' : 'bottom';
+            ctx.fillStyle = color;
+            ctx.fillText(isBuy ? 'B' : 'S', x, isBuy ? markerY + 5 : markerY - 5);
+            ctx.restore();
+          }
+        });
+
+        if (state.chartHoverIndex >= 0 && state.chartHoverIndex < series.length) {
+          const hx = toX(state.chartHoverIndex);
+          ctx.save();
+          ctx.beginPath();
+          ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.5)' : 'rgba(2, 132, 199, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.moveTo(hx, padTop);
+          ctx.lineTo(hx, padTop + plotH);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function handleChartPointer(clientX) {
+        const wrap = document.getElementById('sentiment-canvas-wrap');
+        const tooltip = document.getElementById('chart-tooltip');
+        const series = state.currentChartSeries;
+        if (!wrap || !tooltip || series.length === 0) return;
+
+        const rect = wrap.getBoundingClientRect();
+        const relX = clientX - rect.left;
+        const padLeft = 36;
+        const padRight = (state.showSpx || state.showIxic) ? 46 : 16;
+        const plotW = rect.width - padLeft - padRight;
+
+        const ratio = Math.max(0, Math.min(1, (relX - padLeft) / Math.max(1, plotW)));
+        const idx = Math.round(ratio * (series.length - 1));
+        state.chartHoverIndex = idx;
+        renderMonthlySentimentChart();
+
+        const pt = series[idx];
+        const scoreCls = pt.score > 0 ? 'text-emerald-400' : pt.score < 0 ? 'text-rose-400' : 'text-slate-300';
+        const badgeHtml = pt.isReal
+          ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">實測 (${pt.count}則)</span>`
+          : `<span class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 text-[10px] font-semibold">歷史基準</span>`;
+
+        const spxRow = state.showSpx ? `
+          <div class="flex items-center justify-between gap-3 mt-1 pt-1 border-t border-slate-700/80">
+            <span class="text-sky-300 font-semibold">S&amp;P 500:</span>
+            <span class="font-mono font-bold ${pt.spxPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pt.spxClose.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} (${pt.spxPct >= 0 ? '+' : ''}${pt.spxPct.toFixed(2)}%)</span>
+          </div>` : '';
+
+        const ixicRow = state.showIxic ? `
+          <div class="flex items-center justify-between gap-3 mt-0.5">
+            <span class="text-violet-300 font-semibold">NASDAQ:</span>
+            <span class="font-mono font-bold ${pt.ixicPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pt.ixicClose.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} (${pt.ixicPct >= 0 ? '+' : ''}${pt.ixicPct.toFixed(2)}%)</span>
+          </div>` : '';
+
+        const signalRow = (state.showSignals && pt.signal) ? `
+          <div class="mt-1.5 pt-1.5 border-t border-slate-700/80 text-[11px] font-bold ${pt.signal === 'BUY' ? 'text-emerald-400' : 'text-rose-400'}">
+            ${pt.signal === 'BUY' ? '▲ 推薦買點' : '▼ 推薦賣點'}：${pt.signalReason}
+          </div>` : '';
+
+        tooltip.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="font-mono font-bold text-slate-200">${pt.dateKey}</span>
+            ${badgeHtml}
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-slate-400">當日情緒:</span>
+            <span class="font-mono font-extrabold ${scoreCls}">${pt.score > 0 ? '+' : ''}${pt.score.toFixed(1)}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3 mt-0.5">
+            <span class="text-slate-400">5日均線:</span>
+            <span class="font-mono font-bold text-amber-400">${pt.ma5 > 0 ? '+' : ''}${pt.ma5.toFixed(1)}</span>
+          </div>
+          ${spxRow}
+          ${ixicRow}
+          ${signalRow}
+        `;
+
+        tooltip.classList.remove('hidden');
+        const tipW = tooltip.offsetWidth || 195;
+        let leftPos = relX + 12;
+        if (leftPos + tipW > rect.width - 8) {
+          leftPos = Math.max(8, relX - tipW - 12);
+        }
+        tooltip.style.left = `${leftPos}px`;
+        tooltip.style.top = '12px';
+      }
+
+      /* =====================================================================
+         2. 音效合成器 (Web Audio API，無須外部音檔)
+         ===================================================================== */
+      function playNotificationBeep() {
+        if (!state.soundEnabled) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.12);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.25);
+        } catch (e) {}
+      }
+
+      /* =====================================================================
+         3. Toast 輕量訊息通知
+         ===================================================================== */
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const colors = {
+          info: 'bg-slate-900 dark:bg-slate-800 text-white border-slate-700',
+          success: 'bg-emerald-600 text-white border-emerald-500',
+          warn: 'bg-amber-600 text-white border-amber-500'
+        };
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-lg text-xs font-bold flex items-center gap-2 transition-all duration-300 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(8px)';
+          setTimeout(() => toast.remove(), 300);
+        }, 2800);
+      }
+
+      /* =====================================================================
+         4. 美股開盤時間與指數跑馬燈更新
+         ===================================================================== */
+      function updateMarketClock() {
+        try {
+          const now = new Date();
+          const etFormatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York',
+            hour: '2-digit',
+            minute: '2-digit',
+            weekday: 'short',
+            hour12: false
+          });
+          const parts = etFormatter.formatToParts(now);
+          const weekday = parts.find(p => p.type === 'weekday')?.value || '';
+          const hour = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10);
+          const minute = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10);
+          const totalMin = hour * 60 + minute;
+
+          const clockEl = document.getElementById('et-clock');
+          const statusText = document.getElementById('market-status-text');
+          const statusDot = document.getElementById('market-status-dot');
+
+          clockEl.textContent = `美東 ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+          const isWeekend = weekday === 'Sat' || weekday === 'Sun';
+          if (isWeekend) {
+            statusText.textContent = '美股休市';
+            statusDot.className = 'w-2 h-2 rounded-full bg-slate-500';
+          } else if (totalMin >= 570 && totalMin < 960) {
+            statusText.textContent = '美股盤中交易';
+            statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 live-dot';
+          } else if (totalMin >= 240 && totalMin < 570) {
+            statusText.textContent = '美股盤前交易';
+            statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 live-dot';
+          } else if (totalMin >= 960 && totalMin < 1200) {
+            statusText.textContent = '美股盤後交易';
+            statusDot.className = 'w-2 h-2 rounded-full bg-sky-400 live-dot';
+          } else {
+            statusText.textContent = '美股休市';
+            statusDot.className = 'w-2 h-2 rounded-full bg-slate-500';
+          }
+        } catch (e) {}
+      }
+
+      function renderIndices(tick = false) {
+        const strip = document.getElementById('indices-strip');
+        strip.innerHTML = INDICES.map(idx => {
+          if (tick) {
+            const delta = (Math.random() - 0.49) * 0.04;
+            idx.changePct = +(idx.changePct + delta).toFixed(2);
+            idx.price = +(idx.price * (1 + delta / 100)).toFixed(idx.isYield ? 3 : 2);
+          }
+          const isUp = idx.changePct >= 0;
+          const colorCls = isUp ? 'text-emerald-400' : 'text-rose-400';
+          const sign = isUp ? '+' : '';
+          const priceStr = idx.isYield ? `${idx.price.toFixed(3)}%` : idx.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          return `
+            <div class="flex items-center gap-1.5 whitespace-nowrap">
+              <span class="text-slate-400 font-medium">${idx.symbol}</span>
+              <span class="font-mono font-bold text-slate-100">${priceStr}</span>
+              <span class="font-mono font-semibold ${colorCls}">${sign}${idx.changePct.toFixed(2)}%</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      /* =====================================================================
+         5. RSS 抓取與解析引擎 (含雙重備援與離線模擬快訊)
+         ===================================================================== */
+      function stripHtml(html) {
+        const doc = new DOMParser().parseFromString(html || '', 'text/html');
+        return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+      }
+
+      function extractTickers(text) {
+        const found = [];
+        const lower = (text || '').toLowerCase();
+        for (const item of TICKER_PATTERNS) {
+          if (item.keywords.some(kw => lower.includes(kw.toLowerCase()))) {
+            found.push(item.ticker);
+          }
+        }
+        return found.slice(0, 5);
+      }
+
+      function parseSourceFromTitle(rawTitle, defaultSource) {
+        const parts = rawTitle.split(' - ');
+        if (parts.length >= 2) {
+          const media = parts.pop().trim();
+          return { title: parts.join(' - ').trim(), source: media };
+        }
+        return { title: rawTitle.trim(), source: defaultSource };
+      }
+
+      async function fetchSingleFeed(feed) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 7500);
+
+        try {
+          const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`;
+          const res = await fetch(apiUrl, { signal: controller.signal });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.status === 'ok' && Array.isArray(data.items) && data.items.length > 0) {
+              clearTimeout(timeoutId);
+              return data.items.map(item => normalizeFeedItem(item, feed));
+            }
+          }
+        } catch (e) {}
+
+        try {
+          const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(feed.url)}`;
+          const res = await fetch(proxyUrl, { signal: controller.signal });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.contents) {
+              clearTimeout(timeoutId);
+              const xmlDoc = new DOMParser().parseFromString(data.contents, 'text/xml');
+              const items = Array.from(xmlDoc.querySelectorAll('item')).slice(0, 15);
+              return items.map(el => {
+                const rawTitle = el.querySelector('title')?.textContent || '';
+                const link = el.querySelector('link')?.textContent || '#';
+                const pubDate = el.querySelector('pubDate')?.textContent || new Date().toISOString();
+                const desc = el.querySelector('description')?.textContent || '';
+                return normalizeFeedItem({ title: rawTitle, link, pubDate, description: desc }, feed);
+              });
+            }
+          }
+        } catch (e) {}
+
+        clearTimeout(timeoutId);
+        return null;
+      }
+
+      function normalizeFeedItem(raw, feed) {
+        const { title, source } = parseSourceFromTitle(raw.title || '無標題快訊', feed.name.split(' ')[0]);
+        const pubTime = new Date(raw.pubDate || Date.now());
+        const timestamp = isNaN(pubTime.getTime()) ? Date.now() : pubTime.getTime();
+        const snippet = stripHtml(raw.description || raw.content || '').slice(0, 220);
+        const id = btoa(unescape(encodeURIComponent((title + source).slice(0, 48)))).replace(/[^a-zA-Z0-9]/g, '');
+
+        return {
+          id,
+          title,
+          source,
+          link: raw.link || '#',
+          category: feed.category,
+          timestamp,
+          snippet: snippet || '點擊下方「前往原文閱讀」查看完整財經報導與市場分析。',
+          tickers: extractTickers(title + ' ' + snippet),
+          sentiment: analyzeSentiment(title, snippet),
+          isNew: false
+        };
+      }
+
+      function generateDemoNews(isIncremental = false) {
+        const now = Date.now();
+        const pool = [
+          { title: '《美股》AI 伺服器需求強勁 輝達領軍費半指數勁揚創歷史新高', source: 'MoneyDJ理財網', category: 'ai_semi', snippet: '受惠大型雲端服務商資本支出持續上修，輝達(NVDA)與台積電ADR(TSM)同步走強，帶動費城半導體指數大漲寫下新高。' },
+          { title: 'Fed 會議紀要偏向審慎 通膨黏性引發賣壓 美債殖利率走高承壓', source: '鉅亨網', category: 'macro_fed', snippet: '聯準會最新紀要顯示官員對通膨升溫仍存擔憂，市場下修降息預期，科技股盤中出現拉回與震盪壓力。' },
+          { title: '台積電 ADR 盤中大漲逾 3% 先進封裝 CoWoS 產能持續供不應求', source: '經濟日報', category: 'ai_semi', snippet: '外資報告看好 AI 加速器訂單遠超預期，台積電先進製程營收成長動能強勁，上調目標價。' },
+          { title: '美國擬擴大晶片出口禁令與關稅制裁 半導體設備股盤後重挫', source: '工商時報', category: 'ai_semi', snippet: '市場擔憂新一輪貿易關稅與出口禁令將衝擊供應鏈獲利，多家晶片設備大廠與英特爾(INTC)面臨賣壓下跌。' },
+          { title: '微軟與亞馬遜擴大資料中心自備電力採購 核電與燃料電池概念股獲青睞', source: 'MoneyDJ理財網', category: 'us_market', snippet: '隨著生成式 AI 算力需求強勁，微軟(MSFT)積極與 Constellation Energy(CEG) 及 Bloom Energy(BE) 洽談表後供電，推升電力基建走揚。' },
+          { title: '英特爾(INTC)財報遜於預期並宣布裁員計畫 股價跳水大跌', source: 'MoneyDJ理財網', category: 'earnings', snippet: '英特爾最新季報呈現虧損且毛利率不如預期，分析師相繼下調評等，引發市場拋售潮。' },
+          { title: '特斯拉最新自駕軟體版本推送 華爾街分析師上調 Robotaxi 估值預期', source: '工商時報', category: 'earnings', snippet: '特斯拉(TSLA)持續推進全自動輔助駕駛技術迭代，多家機構樂觀看好其軟體毛利率與高成長潛力。' },
+          { title: '蘋果供應鏈傳出新機拉貨動能回溫 AI 功能帶動換機潮受矚目', source: 'MoneyDJ理財網', category: 'earnings', snippet: '市場關注蘋果(AAPL)在端側 AI 生態系整合進度，法人預期高階機型比重提升將有助支撐整體獲利。' },
+          { title: '美國零售銷售不如預期 引發經濟衰退疑慮 道瓊工業指數下挫', source: '鉅亨網', category: 'macro_fed', snippet: '最新消費數據走弱令投資人對美國消費動能產生擔憂，避險情緒升溫導致大盤承壓下跌。' },
+          { title: '博通(AVGO)客製化 AI 晶片展望樂觀 財報優於預期盤後飆漲', source: '鉅亨網', category: 'ai_semi', snippet: '網通與客製化晶片大廠博通公布最新財報，AI 相關營收高成長優於預期，管理層上修全年財測。' },
+          { title: 'Nvidia, Broadcom surge to record high as hyperscalers boost AI capex guidance', source: 'Yahoo Finance', category: 'global_en', snippet: 'Semiconductor stocks led a Wall Street rally after cloud giants signaled accelerating AI infrastructure growth.' },
+          { title: 'Tech stocks tumble amid fresh tariff warnings and stubborn inflation fears', source: 'CNBC', category: 'global_en', snippet: 'Wall Street faced a broad sell-off as investors weighed tariff risks and cautious Federal Reserve commentary.' },
+          { title: 'Palantir(PLTR)再獲美國企業級 AI 平台合約 商業部門營收維持高成長', source: '鉅亨網', category: 'earnings', snippet: '軟體大廠 Palantir 受惠 AIP 人工智慧平台導入加速，美國商業客戶數持續攀升，股價強勁走揚。' },
+          { title: '反壟斷調查陰影籠罩 Google 市場觀望氣氛濃厚股價震盪回檔', source: 'MoneyDJ理財網', category: 'us_market', snippet: '監管機構持續推進反壟斷調查，Alphabet(GOOGL)短線面臨風險與獲利了結賣壓。' }
+        ];
+
+        if (isIncremental) {
+          const pick = pool[Math.floor(Math.random() * pool.length)];
+          const suffixTags = ['【最新快訊】', '【盤中追蹤】', '【法人焦點】'];
+          const prefix = suffixTags[Math.floor(Math.random() * suffixTags.length)];
+          const title = `${prefix} ${pick.title}`;
+          return [{
+            id: 'demo_' + now + '_' + Math.floor(Math.random() * 999),
+            title,
+            source: pick.source,
+            link: 'https://www.moneydj.com/KMDJ/News/NewsRealList.aspx?a=MB00',
+            category: pick.category,
+            timestamp: now,
+            snippet: pick.snippet,
+            tickers: extractTickers(title + ' ' + pick.snippet),
+            sentiment: analyzeSentiment(title, pick.snippet),
+            isNew: true
+          }];
+        }
+
+        return pool.map((p, idx) => ({
+          id: 'demo_init_' + idx,
+          title: p.title,
+          source: p.source,
+          link: 'https://www.moneydj.com/KMDJ/News/NewsRealList.aspx?a=MB00',
+          category: p.category,
+          timestamp: now - idx * 1000 * 60 * (12 + Math.floor(Math.random() * 25)),
+          snippet: p.snippet,
+          tickers: extractTickers(p.title + ' ' + p.snippet),
+          sentiment: analyzeSentiment(p.title, p.snippet),
+          isNew: idx < 2
+        }));
+      }
+
+      /* =====================================================================
+         6. 主抓取流程：同步所有即時新聞源
+         ===================================================================== */
+      async function fetchAllNews(manual = false) {
+        if (state.isFetching) return;
+        state.isFetching = true;
+
+        const icon = document.getElementById('refresh-icon');
+        icon.classList.add('animate-spin');
+
+        if (state.demoMode) {
+          const newItems = state.allNews.length === 0 ? generateDemoNews(false) : generateDemoNews(true);
+          mergeNews(newItems, !manual);
+          updateConnectionBadge(false);
+          finishFetch();
+          return;
+        }
+
+        let successCount = 0;
+        const collected = [];
+
+        const results = await Promise.all(
+          RSS_FEEDS.map(async feed => {
+            const items = await fetchSingleFeed(feed);
+            if (items && items.length > 0) {
+              state.sourceStatuses[feed.id] = { ok: true, count: items.length };
+              successCount++;
+              return items;
+            } else {
+              state.sourceStatuses[feed.id] = { ok: false, count: 0 };
+              return [];
+            }
+          })
+        );
+
+        results.forEach(arr => collected.push(...arr));
+
+        if (successCount > 0 && collected.length > 0) {
+          state.demoMode = false;
+          const addedCount = mergeNews(collected, state.allNews.length > 0);
+          updateConnectionBadge(true, successCount);
+          if (manual) {
+            showToast(`已同步最新快訊！共載入 ${state.allNews.length} 則新聞`, 'success');
+          } else if (addedCount > 0) {
+            showToast(`⚡ 收到 ${addedCount} 則最新美股快訊`, 'info');
+            playNotificationBeep();
+          }
+        } else {
+          state.demoMode = true;
+          const fallbackItems = state.allNews.length === 0 ? generateDemoNews(false) : generateDemoNews(true);
+          mergeNews(fallbackItems, false);
+          updateConnectionBadge(false);
+          if (manual) {
+            showToast('目前網路環境受限，已自動切換為模擬即時快訊模式', 'warn');
+          }
+        }
+
+        finishFetch();
+      }
+
+      async function fetchCustomTickerNews(query) {
+        if (!query) return;
+        showToast(`正在即時抓取「${query}」相關美股新聞...`, 'info');
+        const customFeed = {
+          id: 'custom_' + Date.now(),
+          name: `自訂追蹤: ${query}`,
+          category: 'earnings',
+          url: `https://news.google.com/rss/search?q=${encodeURIComponent(query + ' 美股 OR 股價')}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`
+        };
+
+        const items = await fetchSingleFeed(customFeed);
+        if (items && items.length > 0) {
+          mergeNews(items, true);
+          state.activeCategory = 'all';
+          state.searchQuery = query;
+          document.getElementById('search-input').value = query;
+          document.getElementById('btn-clear-search').classList.remove('hidden');
+          renderAll();
+          showToast(`成功抓取 ${items.length} 則「${query}」最新新聞！`, 'success');
+        } else {
+          state.activeCategory = 'all';
+          state.searchQuery = query;
+          document.getElementById('search-input').value = query;
+          document.getElementById('btn-clear-search').classList.remove('hidden');
+          renderAll();
+          showToast(`已於目前快訊中為您篩選「${query}」`, 'warn');
+        }
+      }
+
+      function mergeNews(incoming, markAsNew = false) {
+        let added = 0;
+        const map = new Map();
+        state.allNews.forEach(item => {
+          item.isNew = false;
+          map.set(item.id, item);
+        });
+
+        incoming.forEach(item => {
+          if (!map.has(item.id)) {
+            if (markAsNew) item.isNew = true;
+            map.set(item.id, item);
+            added++;
+          }
+        });
+
+        state.allNews = Array.from(map.values())
+          .sort((a, b) => b.timestamp - a.timestamp)
+          .slice(0, 150);
+
+        return added;
+      }
+
+      function finishFetch() {
+        state.isFetching = false;
+        document.getElementById('refresh-icon').classList.remove('animate-spin');
+        const nowStr = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+        document.getElementById('last-updated-text').textContent = `最後更新: ${nowStr}`;
+        resetCountdown();
+        renderAll();
+      }
+
+      /* =====================================================================
+         7. 介面渲染函式
+         ===================================================================== */
+      function updateConnectionBadge(isLive, count = 0) {
+        const badge = document.getElementById('connection-badge');
+        if (isLive) {
+          badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 live-dot"></span><span class="text-emerald-600 dark:text-emerald-400 font-semibold">即時 RSS 連線中 (${count}/${RSS_FEEDS.length} 來源)</span>`;
+        } else {
+          badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 live-dot"></span><span class="text-amber-600 dark:text-amber-400 font-semibold">即時模擬快訊模式</span>`;
+        }
+      }
+
+      function formatTimeDisplay(ts) {
+        const d = new Date(ts);
+        const now = Date.now();
+        const diffMin = Math.max(0, Math.floor((now - ts) / 60000));
+        const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        let rel = '';
+        if (diffMin < 1) rel = '剛剛';
+        else if (diffMin < 60) rel = `${diffMin}分前`;
+        else if (diffMin < 1440) rel = `${Math.floor(diffMin / 60)}時前`;
+        else rel = `${d.getMonth() + 1}/${d.getDate()}`;
+        return { hhmm, rel, isRecent: diffMin <= 20 };
+      }
+
+      function getCategoryBadge(catId) {
+        const map = {
+          us_market: { text: '美股', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' },
+          ai_semi: { text: 'AI半導體', cls: 'bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300' },
+          macro_fed: { text: '總經Fed', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300' },
+          earnings: { text: '財報個股', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' },
+          global_en: { text: '外電', cls: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300' }
+        };
+        return map[catId] || { text: '即時', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300' };
+      }
+
+      function renderCategoryTabs() {
+        const container = document.getElementById('category-tabs');
+        container.innerHTML = CATEGORIES.map(cat => {
+          const isActive = state.activeCategory === cat.id;
+          const savedCount = cat.id === 'saved' ? ` (${state.bookmarks.size})` : '';
+          const cls = isActive
+            ? 'bg-sky-600 text-white shadow-sm shadow-sky-500/30'
+            : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300';
+          return `
+            <button data-cat="${cat.id}" class="cat-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${cls}">
+              ${cat.label}${savedCount}
+            </button>
+          `;
+        }).join('');
+
+        container.querySelectorAll('.cat-tab-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.activeCategory = btn.dataset.cat;
+            state.displayLimit = 40;
+            renderAll();
+          });
+        });
+      }
+
+      function getFilteredNews() {
+        let list = state.activeCategory === 'saved'
+          ? Object.values(state.savedItems).sort((a, b) => b.timestamp - a.timestamp)
+          : state.allNews;
+
+        if (state.activeCategory !== 'all' && state.activeCategory !== 'saved') {
+          list = list.filter(item => item.category === state.activeCategory);
+        }
+
+        if (state.sentimentFilter === 'bullish') {
+          list = list.filter(item => (item.sentiment?.score || 0) > 0);
+        } else if (state.sentimentFilter === 'bearish') {
+          list = list.filter(item => (item.sentiment?.score || 0) < 0);
+        }
+
+        if (state.searchQuery.trim()) {
+          const q = state.searchQuery.trim().toLowerCase();
+          list = list.filter(item =>
+            item.title.toLowerCase().includes(q) ||
+            item.source.toLowerCase().includes(q) ||
+            item.snippet.toLowerCase().includes(q) ||
+            item.tickers.some(t => t.toLowerCase().includes(q))
+          );
+        }
+        return list;
+      }
+
+      function getSentimentBadgeStyle(score) {
+        if (score >= 5) {
+          return { text: `利多 +${score}`, cls: 'bg-emerald-600 text-white border-emerald-500' };
+        } else if (score > 0) {
+          return { text: `偏多 +${score}`, cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' };
+        } else if (score <= -5) {
+          return { text: `利空 ${score}`, cls: 'bg-rose-600 text-white border-rose-500' };
+        } else if (score < 0) {
+          return { text: `偏空 ${score}`, cls: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-200 dark:border-rose-500/30' };
+        }
+        return { text: '中性 0', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700' };
+      }
+
+      function renderSentimentDashboard() {
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        const recent24h = state.allNews.filter(item => item.timestamp >= cutoff);
+        const total = recent24h.length;
+
+        const countEl = document.getElementById('sentiment-24h-count');
+        const avgEl = document.getElementById('sentiment-avg-score');
+        const labelEl = document.getElementById('sentiment-avg-label');
+        const pillEl = document.getElementById('sentiment-badge-pill');
+        const pointerEl = document.getElementById('sentiment-pointer');
+        const bullStatEl = document.getElementById('sentiment-bull-stat');
+        const neuStatEl = document.getElementById('sentiment-neu-stat');
+        const bearStatEl = document.getElementById('sentiment-bear-stat');
+
+        countEl.textContent = `24H樣本: ${total} 則`;
+
+        if (total === 0) {
+          avgEl.textContent = '0.0';
+          avgEl.className = 'text-3xl font-black font-mono tracking-tight text-slate-500';
+          labelEl.textContent = '近 24 小時尚無新聞樣本';
+          pillEl.textContent = '無資料';
+          pointerEl.style.left = '50%';
+          bullStatEl.textContent = '0 (0%)';
+          neuStatEl.textContent = '0 (0%)';
+          bearStatEl.textContent = '0 (0%)';
+          return;
+        }
+
+        let sum = 0;
+        let bullCount = 0;
+        let neuCount = 0;
+        let bearCount = 0;
+
+        recent24h.forEach(item => {
+          if (!item.sentiment) {
+            item.sentiment = analyzeSentiment(item.title, item.snippet);
+          }
+          const s = item.sentiment.score;
+          sum += s;
+          if (s > 0) bullCount++;
+          else if (s < 0) bearCount++;
+          else neuCount++;
+        });
+
+        const avg = +(sum / total).toFixed(1);
+        const pctPos = Math.max(2, Math.min(98, ((avg + 10) / 20) * 100));
+
+        avgEl.textContent = avg > 0 ? `+${avg.toFixed(1)}` : avg.toFixed(1);
+        pointerEl.style.left = `${pctPos}%`;
+
+        let statusText = '多空拉鋸，市場氣氛中性觀望';
+        let pillText = '中性觀望';
+        let scoreColor = 'text-slate-700 dark:text-slate-200';
+        let pillCls = 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+
+        if (avg >= 4.5) {
+          statusText = '市場情緒高度樂觀，利多消息主導盤面';
+          pillText = '🚀 極度利多';
+          scoreColor = 'text-emerald-600 dark:text-emerald-400';
+          pillCls = 'bg-emerald-600 text-white border-emerald-500';
+        } else if (avg >= 1.2) {
+          statusText = '偏多氣氛佔優，正面題材持續發酵';
+          pillText = '📈 偏多樂觀';
+          scoreColor = 'text-emerald-600 dark:text-emerald-400';
+          pillCls = 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30';
+        } else if (avg <= -4.5) {
+          statusText = '市場避險恐慌升溫，重大利空密集';
+          pillText = '⛈️ 極度利空';
+          scoreColor = 'text-rose-600 dark:text-rose-400';
+          pillCls = 'bg-rose-600 text-white border-rose-500';
+        } else if (avg <= -1.2) {
+          statusText = '市場態度謹慎偏空，留意回檔賣壓';
+          pillText = '📉 偏空謹慎';
+          scoreColor = 'text-rose-600 dark:text-rose-400';
+          pillCls = 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
+        }
+
+        avgEl.className = `text-3xl font-black font-mono tracking-tight ${scoreColor}`;
+        labelEl.textContent = statusText;
+        pillEl.textContent = pillText;
+        pillEl.className = `px-2.5 py-1 rounded-xl text-xs font-extrabold border ${pillCls}`;
+
+        bullStatEl.textContent = `${bullCount} (${Math.round((bullCount / total) * 100)}%)`;
+        neuStatEl.textContent = `${neuCount} (${Math.round((neuCount / total) * 100)}%)`;
+        bearStatEl.textContent = `${bearCount} (${Math.round((bearCount / total) * 100)}%)`;
+      }
+
+      function renderNewsList() {
+        const container = document.getElementById('news-list-container');
+        const filtered = getFilteredNews();
+        document.getElementById('news-count-badge').textContent = `共 ${filtered.length} 則`;
+
+        const loadMoreBtn = document.getElementById('btn-load-more');
+        if (filtered.length > state.displayLimit) {
+          loadMoreBtn.classList.remove('hidden');
+        } else {
+          loadMoreBtn.classList.add('hidden');
+        }
+
+        if (filtered.length === 0) {
+          container.innerHTML = `
+            <div class="p-10 text-center text-slate-400">
+              <div class="text-3xl mb-2">📭</div>
+              <p class="text-sm font-semibold text-slate-600 dark:text-slate-300">目前沒有符合條件的新聞</p>
+              <p class="text-xs mt-1">請嘗試清除搜尋關鍵字或切換其他分類／情緒篩選</p>
+            </div>
+          `;
+          return;
+        }
+
+        const visible = filtered.slice(0, state.displayLimit);
+        container.innerHTML = visible.map(item => {
+          if (!item.sentiment) {
+            item.sentiment = analyzeSentiment(item.title, item.snippet);
+          }
+          const { hhmm, rel, isRecent } = formatTimeDisplay(item.timestamp);
+          const catBadge = getCategoryBadge(item.category);
+          const sentBadge = getSentimentBadgeStyle(item.sentiment.score);
+          const isSaved = state.bookmarks.has(item.id);
+          const tickerHtml = item.tickers.map(t =>
+            `<span class="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-slate-100 dark:bg-slate-800 text-sky-600 dark:text-sky-400 border border-slate-200 dark:border-slate-700">$${t}</span>`
+          ).join('');
+
+          return `
+            <article data-id="${item.id}" class="news-row group px-4 py-3 hover:bg-sky-50/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer flex items-start gap-3 ${item.isNew ? 'news-row-enter bg-sky-50/40 dark:bg-sky-950/20' : ''}">
+              <div class="w-16 shrink-0 pt-0.5">
+                <div class="font-mono text-xs font-bold ${isRecent ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-300'}">${hhmm}</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">${rel}</div>
+              </div>
+
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                  ${item.isNew ? '<span class="px-1.5 py-0.5 text-[9px] font-extrabold rounded bg-rose-500 text-white tracking-wider">NEW</span>' : ''}
+                  <span class="px-1.5 py-0.5 text-[10px] font-mono font-extrabold rounded border ${sentBadge.cls}">${sentBadge.text}</span>
+                  <span class="px-1.5 py-0.5 text-[10px] font-bold rounded ${catBadge.cls}">${catBadge.text}</span>
+                  <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[140px]">${item.source}</span>
+                  ${tickerHtml}
+                </div>
+                <h3 class="text-sm font-bold text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 leading-snug transition-colors">
+                  ${escapeHtml(item.title)}
+                </h3>
+              </div>
+
+              <button data-bookmark-id="${item.id}" title="收藏快訊" class="bookmark-btn shrink-0 p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors text-base leading-none cursor-pointer ${isSaved ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}">
+                ${isSaved ? '★' : '☆'}
+              </button>
+            </article>
+          `;
+        }).join('');
+
+        container.querySelectorAll('.news-row').forEach(row => {
+          row.addEventListener('click', (e) => {
+            if (e.target.closest('.bookmark-btn')) return;
+            const id = row.dataset.id;
+            const item = state.allNews.find(n => n.id === id) || state.savedItems[id];
+            if (item) openReaderModal(item);
+          });
+        });
+
+        container.querySelectorAll('.bookmark-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.bookmarkId;
+            toggleBookmark(id);
+          });
+        });
+      }
+
+      function renderTrendingTopics() {
+        const counts = {};
+        state.allNews.forEach(item => {
+          item.tickers.forEach(t => {
+            counts[t] = (counts[t] || 0) + 1;
+          });
+        });
+
+        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
+        const container = document.getElementById('trending-topics');
+
+        if (sorted.length === 0) {
+          container.innerHTML = '<span class="text-xs text-slate-400">暫無焦點標籤統計</span>';
+          return;
+        }
+
+        container.innerHTML = sorted.map(([ticker, count]) => `
+          <button data-filter="${ticker}" class="trend-chip inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-sky-100 dark:bg-slate-800 dark:hover:bg-sky-500/20 text-slate-700 dark:text-slate-200 hover:text-sky-700 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer">
+            <span class="font-mono text-sky-600 dark:text-sky-400">$${ticker}</span>
+            <span class="px-1.5 py-0.2 rounded-md bg-white dark:bg-slate-900 text-[10px] text-slate-500 dark:text-slate-400">${count}</span>
+          </button>
+        `).join('');
+
+        container.querySelectorAll('.trend-chip').forEach(btn => {
+          btn.addEventListener('click', () => {
+            applyQuickSearch(btn.dataset.filter);
+          });
+        });
+      }
+
+      function renderQuickTickers() {
+        const quickList = ['NVDA', 'TSM', 'AVGO', 'PLTR', 'CEG', 'BE', 'AAPL', 'TSLA'];
+        const container = document.getElementById('quick-tickers');
+        container.innerHTML = quickList.map(tk => `
+          <button data-tk="${tk}" class="quick-tk-btn px-2 py-1 rounded-lg text-[11px] font-mono font-bold bg-slate-100 hover:bg-sky-600 hover:text-white dark:bg-slate-800 dark:hover:bg-sky-600 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer">
+            ${tk}
+          </button>
+        `).join('');
+
+        container.querySelectorAll('.quick-tk-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            applyQuickSearch(btn.dataset.tk);
+          });
+        });
+      }
+
+      function renderSourceStatuses() {
+        const container = document.getElementById('source-status-list');
+        container.innerHTML = RSS_FEEDS.map(feed => {
+          const st = state.sourceStatuses[feed.id];
+          let statusHtml = '<span class="text-slate-400">待連線</span>';
+          if (state.demoMode) {
+            statusHtml = '<span class="text-amber-500 font-semibold">模擬資料中</span>';
+          } else if (st) {
+            statusHtml = st.ok
+              ? `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">● 正常 (${st.count} 則)</span>`
+              : '<span class="text-rose-500 font-semibold">● 逾時略過</span>';
+          }
+          return `
+            <div class="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800/70 last:border-0">
+              <span class="text-slate-700 dark:text-slate-300 font-medium truncate pr-2">${feed.name}</span>
+              <span class="shrink-0 text-[11px]">${statusHtml}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderAll() {
+        renderCategoryTabs();
+        renderMonthlySentimentChart();
+        renderSentimentDashboard();
+        renderStockRecommendations();
+        renderNewsList();
+        renderTrendingTopics();
+        renderSourceStatuses();
+      }
+
+      /* =====================================================================
+         8. 互動功能：收藏、搜尋、閱讀 Modal、剪貼簿複製
+         ===================================================================== */
+      function escapeHtml(str) {
+        return (str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      }
+
+      function applyQuickSearch(keyword) {
+        state.searchQuery = keyword;
+        if (state.activeCategory === 'saved') state.activeCategory = 'all';
+        const input = document.getElementById('search-input');
+        input.value = keyword;
+        document.getElementById('btn-clear-search').classList.remove('hidden');
+        renderAll();
+      }
+
+      function toggleBookmark(id) {
+        const item = state.allNews.find(n => n.id === id) || state.savedItems[id];
+        if (!item) return;
+
+        if (state.bookmarks.has(id)) {
+          state.bookmarks.delete(id);
+          delete state.savedItems[id];
+          showToast('已從我的收藏移除', 'info');
+        } else {
+          state.bookmarks.add(id);
+          state.savedItems[id] = item;
+          showToast('已加入「我的收藏」⭐', 'success');
+        }
+
+        try {
+          localStorage.setItem('us_news_bookmarks_v1', JSON.stringify(Array.from(state.bookmarks)));
+          localStorage.setItem('us_news_saved_items_v1', JSON.stringify(state.savedItems));
+        } catch (e) {}
+
+        if (state.activeModalItem && state.activeModalItem.id === id) {
+          updateModalBookmarkBtn(id);
+        }
+        renderAll();
+      }
+
+      function updateModalBookmarkBtn(id) {
+        const btn = document.getElementById('btn-modal-bookmark');
+        const isSaved = state.bookmarks.has(id);
+        btn.innerHTML = isSaved ? '<span class="text-amber-400">★</span> 已收藏' : '<span>☆</span> 收藏快訊';
+      }
+
+      function openReaderModal(item) {
+        if (!item.sentiment) {
+          item.sentiment = analyzeSentiment(item.title, item.snippet);
+        }
+        state.activeModalItem = item;
+        const modal = document.getElementById('reader-modal');
+        const cat = getCategoryBadge(item.category);
+        const dt = new Date(item.timestamp).toLocaleString('zh-TW', { hour12: false });
+
+        const catEl = document.getElementById('modal-category');
+        catEl.textContent = cat.text;
+        catEl.className = `px-2 py-0.5 text-[11px] font-bold rounded-md ${cat.cls}`;
+
+        document.getElementById('modal-source').textContent = item.source;
+        document.getElementById('modal-time').textContent = dt;
+        document.getElementById('modal-title').textContent = item.title;
+        document.getElementById('modal-snippet').textContent = item.snippet;
+        document.getElementById('btn-modal-link').href = item.link;
+
+        const tickersEl = document.getElementById('modal-tickers');
+        tickersEl.innerHTML = item.tickers.map(t =>
+          `<span class="px-2 py-0.5 text-xs font-mono font-bold rounded-lg bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">$${t}</span>`
+        ).join('');
+
+        const sentBox = document.getElementById('modal-sentiment-box');
+        const sentBadge = getSentimentBadgeStyle(item.sentiment.score);
+        const kwChips = item.sentiment.matched.length > 0
+          ? item.sentiment.matched.map(m => {
+              const isPos = m.weight > 0;
+              const chipCls = isPos
+                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                : 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300';
+              return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${chipCls}">${escapeHtml(m.word)} (${isPos ? '+' : ''}${m.weight})</span>`;
+            }).join('')
+          : '<span class="text-xs text-slate-400">未命中強烈多空關鍵字，判定為中性消息</span>';
+
+        sentBox.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-700 dark:text-slate-200">關鍵字多空評分 (-10 ~ +10)</span>
+            <span class="px-2 py-0.5 text-xs font-mono font-extrabold rounded-lg border ${sentBadge.cls}">${item.sentiment.label} (${item.sentiment.score > 0 ? '+' : ''}${item.sentiment.score})</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5 items-center">
+            <span class="text-[11px] text-slate-400 mr-0.5">判讀依據:</span>
+            ${kwChips}
+          </div>
+        `;
+
+        updateModalBookmarkBtn(item.id);
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeReaderModal() {
+        const modal = document.getElementById('reader-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        state.activeModalItem = null;
+      }
+
+      function copyToClipboard(text) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          showToast('已複製新聞標題與連結到剪貼簿！', 'success');
+        } catch (e) {
+          showToast('複製失敗，請手動選取文字', 'warn');
+        }
+        document.body.removeChild(textarea);
+      }
+
+      /* =====================================================================
+         9. 倒數計時器與事件綁定
+         ===================================================================== */
+      function resetCountdown() {
+        if (countdownTimer) clearInterval(countdownTimer);
+        const badge = document.getElementById('countdown-badge');
+
+        if (state.refreshIntervalSec === 0) {
+          badge.textContent = '暫停';
+          return;
+        }
+
+        state.countdownSec = state.refreshIntervalSec;
+        badge.textContent = `${state.countdownSec}s`;
+
+        countdownTimer = setInterval(() => {
+          state.countdownSec--;
+          if (state.countdownSec <= 0) {
+            fetchAllNews(false);
+          } else {
+            badge.textContent = `${state.countdownSec}s`;
+          }
+        }, 1000);
+      }
+
+      function bindEvents() {
+        document.getElementById('btn-refresh-now').addEventListener('click', () => fetchAllNews(true));
+
+        document.getElementById('refresh-interval-select').addEventListener('change', (e) => {
+          state.refreshIntervalSec = parseInt(e.target.value, 10);
+          resetCountdown();
+          showToast(state.refreshIntervalSec === 0 ? '已暫停自動更新' : `已設定每 ${state.refreshIntervalSec} 秒自動更新`, 'info');
+        });
+
+        document.getElementById('btn-sound-toggle').addEventListener('click', () => {
+          state.soundEnabled = !state.soundEnabled;
+          document.getElementById('sound-icon-off').classList.toggle('hidden', state.soundEnabled);
+          document.getElementById('sound-icon-on').classList.toggle('hidden', !state.soundEnabled);
+          showToast(state.soundEnabled ? '🔊 已開啟新快訊提示音' : '🔇 已靜音', 'info');
+          if (state.soundEnabled) playNotificationBeep();
+        });
+
+        document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+          const isDark = document.documentElement.classList.toggle('dark');
+          renderMonthlySentimentChart();
+          showToast(isDark ? '🌙 已切換至深色交易終端主題' : '☀️ 已切換至經典淺色主題', 'info');
+        });
+
+        // 個股投資建議頁籤切換
+        document.querySelectorAll('.rec-tab-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.recTab = btn.dataset.recTab;
+            document.querySelectorAll('.rec-tab-btn').forEach(b => {
+              const active = b.dataset.recTab === state.recTab;
+              b.classList.toggle('bg-white', active);
+              b.classList.toggle('dark:bg-slate-700', active);
+              b.classList.toggle('shadow-sm', active);
+              if (b.dataset.recTab === 'bullish') {
+                b.classList.toggle('text-emerald-600', active);
+                b.classList.toggle('dark:text-emerald-400', active);
+                b.classList.toggle('text-slate-600', !active);
+                b.classList.toggle('dark:text-slate-300', !active);
+              } else if (b.dataset.recTab === 'bearish') {
+                b.classList.toggle('text-rose-600', active);
+                b.classList.toggle('dark:text-rose-400', active);
+                b.classList.toggle('text-slate-600', !active);
+                b.classList.toggle('dark:text-slate-300', !active);
+              } else {
+                b.classList.toggle('text-slate-900', active);
+                b.classList.toggle('dark:text-white', active);
+                b.classList.toggle('text-slate-600', !active);
+                b.classList.toggle('dark:text-slate-300', !active);
+              }
+            });
+            renderStockRecommendations();
+          });
+        });
+
+        // 情緒曲線圖：近 7 天 / 近 30 天切換
+        document.querySelectorAll('.chart-days-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.chartDays = parseInt(btn.dataset.chartDays, 10) || 30;
+            document.querySelectorAll('.chart-days-btn').forEach(b => {
+              const active = parseInt(b.dataset.chartDays, 10) === state.chartDays;
+              b.classList.toggle('bg-white', active);
+              b.classList.toggle('dark:bg-slate-700', active);
+              b.classList.toggle('text-slate-900', active);
+              b.classList.toggle('dark:text-white', active);
+              b.classList.toggle('shadow-sm', active);
+              b.classList.toggle('text-slate-600', !active);
+              b.classList.toggle('dark:text-slate-300', !active);
+            });
+            renderMonthlySentimentChart();
+          });
+        });
+
+        document.getElementById('btn-toggle-spx').addEventListener('click', (e) => {
+          state.showSpx = !state.showSpx;
+          e.currentTarget.textContent = `S&P500: ${state.showSpx ? '開' : '關'}`;
+          e.currentTarget.classList.toggle('opacity-50', !state.showSpx);
+          renderMonthlySentimentChart();
+        });
+
+        document.getElementById('btn-toggle-ixic').addEventListener('click', (e) => {
+          state.showIxic = !state.showIxic;
+          e.currentTarget.textContent = `NASDAQ: ${state.showIxic ? '開' : '關'}`;
+          e.currentTarget.classList.toggle('opacity-50', !state.showIxic);
+          renderMonthlySentimentChart();
+        });
+
+        document.getElementById('btn-toggle-ma5').addEventListener('click', (e) => {
+          state.showMa5 = !state.showMa5;
+          e.currentTarget.textContent = `MA5 均線: ${state.showMa5 ? '開' : '關'}`;
+          e.currentTarget.classList.toggle('opacity-50', !state.showMa5);
+          renderMonthlySentimentChart();
+        });
+
+        document.getElementById('btn-toggle-signals').addEventListener('click', (e) => {
+          state.showSignals = !state.showSignals;
+          e.currentTarget.textContent = `買賣點: ${state.showSignals ? '開' : '關'}`;
+          e.currentTarget.classList.toggle('opacity-50', !state.showSignals);
+          renderMonthlySentimentChart();
+        });
+
+        document.getElementById('signal-strategy-select').addEventListener('change', (e) => {
+          state.signalStrategy = e.target.value;
+          renderMonthlySentimentChart();
+          const labels = { hybrid: '綜合(逆勢+均線)', contrarian: '逆勢極值', momentum: '順勢動能(MA5交叉)' };
+          showToast(`已切換買賣點推斷策略：${labels[state.signalStrategy] || state.signalStrategy}`, 'info');
+        });
+
+        document.getElementById('btn-collapse-chart').addEventListener('click', (e) => {
+          state.chartCollapsed = !state.chartCollapsed;
+          document.getElementById('sentiment-chart-body').classList.toggle('hidden', state.chartCollapsed);
+          e.currentTarget.textContent = state.chartCollapsed ? '展開圖表' : '收合圖表';
+          if (!state.chartCollapsed) renderMonthlySentimentChart();
+        });
+
+        const canvasEl = document.getElementById('sentiment-trend-canvas');
+        canvasEl.addEventListener('mousemove', (e) => handleChartPointer(e.clientX));
+        canvasEl.addEventListener('mouseleave', () => {
+          state.chartHoverIndex = -1;
+          document.getElementById('chart-tooltip').classList.add('hidden');
+          renderMonthlySentimentChart();
+        });
+        canvasEl.addEventListener('touchstart', (e) => {
+          if (e.touches && e.touches[0]) handleChartPointer(e.touches[0].clientX);
+        }, { passive: true });
+        canvasEl.addEventListener('touchmove', (e) => {
+          if (e.touches && e.touches[0]) handleChartPointer(e.touches[0].clientX);
+        }, { passive: true });
+        canvasEl.addEventListener('touchend', () => {
+          state.chartHoverIndex = -1;
+          document.getElementById('chart-tooltip').classList.add('hidden');
+          renderMonthlySentimentChart();
+        });
+
+        window.addEventListener('resize', () => {
+          if (!state.chartCollapsed) renderMonthlySentimentChart();
+        });
+
+        const searchInput = document.getElementById('search-input');
+        const clearBtn = document.getElementById('btn-clear-search');
+        searchInput.addEventListener('input', (e) => {
+          state.searchQuery = e.target.value;
+          clearBtn.classList.toggle('hidden', !state.searchQuery);
+          renderNewsList();
+        });
+        clearBtn.addEventListener('click', () => {
+          state.searchQuery = '';
+          searchInput.value = '';
+          clearBtn.classList.add('hidden');
+          renderNewsList();
+        });
+
+        document.getElementById('btn-load-more').addEventListener('click', () => {
+          state.displayLimit += 30;
+          renderNewsList();
+        });
+
+        document.querySelectorAll('.sent-filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.sentimentFilter = btn.dataset.sentFilter;
+            document.querySelectorAll('.sent-filter-btn').forEach(b => {
+              const active = b.dataset.sentFilter === state.sentimentFilter;
+              b.classList.toggle('bg-white', active);
+              b.classList.toggle('dark:bg-slate-700', active);
+              b.classList.toggle('shadow-sm', active);
+            });
+            renderNewsList();
+          });
+        });
+
+        document.getElementById('custom-query-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const input = document.getElementById('custom-query-input');
+          const val = input.value.trim();
+          if (val) {
+            fetchCustomTickerNews(val);
+            input.value = '';
+          }
+        });
+
+        document.getElementById('btn-toggle-demo').addEventListener('click', () => {
+          state.demoMode = !state.demoMode;
+          state.allNews = [];
+          fetchAllNews(true);
+        });
+
+        document.getElementById('btn-close-modal').addEventListener('click', closeReaderModal);
+        document.getElementById('reader-modal').addEventListener('click', (e) => {
+          if (e.target.id === 'reader-modal') closeReaderModal();
+        });
+        document.getElementById('btn-modal-bookmark').addEventListener('click', () => {
+          if (state.activeModalItem) toggleBookmark(state.activeModalItem.id);
+        });
+        document.getElementById('btn-modal-copy').addEventListener('click', () => {
+          if (state.activeModalItem) {
+            copyToClipboard(`${state.activeModalItem.title} (${state.activeModalItem.source}) ${state.activeModalItem.link}`);
+          }
+        });
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') closeReaderModal();
+        });
+      }
+
+      /* =====================================================================
+         10. 初始化啟動
+         ===================================================================== */
+      window.addEventListener('DOMContentLoaded', () => {
+        bindEvents();
+        renderQuickTickers();
+        updateMarketClock();
+        renderIndices(false);
+        fetchMarketIndicesHistory();
+        fetchAllNews(false);
+
+        setInterval(updateMarketClock, 30000);
+        setInterval(() => renderIndices(true), 4500);
+      });
+    })();
+  </script>
+</body>
+</html>
